@@ -136,7 +136,7 @@ export const CLASSIFICATION_META: Record<MoveClassification, ClassificationMeta>
     borderClass: "border-yellow-200",
     badgeBg: "#ca8a04",
     description: "A weak move that gives the opponent a slight edge",
-    primary: false,
+    primary: true,
   },
   mistake: {
     id: "mistake",

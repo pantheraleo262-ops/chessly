@@ -7,6 +7,7 @@ import { parsePgn, computeCapturedMaterial, uciToSan, type ParsedGame } from "@/
 import { SAMPLE_GAMES } from "@/lib/chess/sampleGames";
 import { buildProgressiveReview } from "@/lib/analysis/reviewBuilder";
 import {
+  ANALYSIS_VERSION,
   deleteSavedGame,
   importLibraryJson,
   listSavedGames,
@@ -103,6 +104,7 @@ export function ChessleyWorkspace() {
   const [flipped, setFlipped] = useState<boolean>(false);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [showBestArrow, setShowBestArrow] = useState<boolean>(true);
+  const [showNextHint, setShowNextHint] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<"review" | "moves" | "engine" | "library">("review");
   const [importOpen, setImportOpen] = useState<boolean>(false);
 
@@ -128,6 +130,7 @@ export function ChessleyWorkspace() {
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
   const [analysisProgress, setAnalysisProgress] = useState<{ done: number; total: number } | null>(null);
   const [loadedFromCache, setLoadedFromCache] = useState<boolean>(false);
+  const [loadedAnalysisDepth, setLoadedAnalysisDepth] = useState<number | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   // Live exploration & What-If state
@@ -308,7 +311,19 @@ export function ChessleyWorkspace() {
     return liveEval ?? evalMap.get(currentPly) ?? null;
   }, [whatIf, liveEval, evalMap, currentPly]);
 
-  // Multi-color SVG arrow overlay (green = best move, violet = what-if move)
+  const isCurrentCheckmate = useMemo(() => {
+    try {
+      return new Chess(currentFen).isCheckmate();
+    } catch {
+      return false;
+    }
+  }, [currentFen]);
+
+  // Multi-color SVG arrow overlay with unambiguous semantics:
+  //  - On Inaccuracy / Mistake / Miss / Blunder / Tricky with Show Best Move enabled:
+  //    draws the MOVER's missed best move from the PRE-MOVE position (matching Coach Card text).
+  //  - Never auto-draws opponent's next move on Book / Best / Brilliant / Great moves;
+  //    only shown when opt-in `Next Hint` is toggled ON.
   const boardArrows = useMemo<BoardArrow[]>(() => {
     const out: BoardArrow[] = [];
     if (whatIf.active) {
@@ -323,35 +338,35 @@ export function ChessleyWorkspace() {
       return out;
     }
 
-    if (showBestArrow) {
-      const an = analyzedMoves.get(currentPly);
-      const bestForNext = (liveEval ?? evalMap.get(currentPly))?.bestMoveUci;
-      if (
-        an &&
-        an.bestMoveUci &&
-        an.bestMoveUci !== an.uci &&
-        (an.classification === "blunder" ||
-          an.classification === "mistake" ||
-          an.classification === "miss" ||
-          an.classification === "inaccuracy")
-      ) {
+    const an = analyzedMoves.get(currentPly);
+    const isErrorOrTricky =
+      an &&
+      (an.classification === "blunder" ||
+        an.classification === "mistake" ||
+        an.classification === "miss" ||
+        an.classification === "inaccuracy" ||
+        an.classification === "tricky");
+
+    if (showBestArrow && isErrorOrTricky && an.bestMoveUci && an.bestMoveUci !== an.uci) {
+      out.push({
+        from: an.bestMoveUci.slice(0, 2),
+        to: an.bestMoveUci.slice(2, 4),
+        color: "#16a34a",
+        opacity: 0.88,
+      });
+    } else if (showNextHint) {
+      const nextBest = (liveEval ?? evalMap.get(currentPly))?.bestMoveUci;
+      if (nextBest && nextBest.length >= 4) {
         out.push({
-          from: an.bestMoveUci.slice(0, 2),
-          to: an.bestMoveUci.slice(2, 4),
-          color: "#16a34a",
-          opacity: 0.86,
-        });
-      } else if (bestForNext && bestForNext.length >= 4) {
-        out.push({
-          from: bestForNext.slice(0, 2),
-          to: bestForNext.slice(2, 4),
-          color: "#16a34a",
+          from: nextBest.slice(0, 2),
+          to: nextBest.slice(2, 4),
+          color: "#2563eb",
           opacity: 0.78,
         });
       }
     }
     return out;
-  }, [whatIf, showBestArrow, analyzedMoves, currentPly, liveEval, evalMap]);
+  }, [whatIf, showBestArrow, showNextHint, analyzedMoves, currentPly, liveEval, evalMap]);
 
   const stopEngine = useCallback(async () => {
     analyzeAbortRef.current?.abort();
@@ -418,6 +433,7 @@ export function ChessleyWorkspace() {
         const existing = libraryGames.find((r) => r.id === id) ?? (await listSavedGames()).find((r) => r.id === id);
         if (
           existing?.analysis &&
+          existing.analysis.analysisVersion === ANALYSIS_VERSION &&
           existing.analysis.depth >= depth &&
           existing.analysis.positions.length === targetGame.fens.length
         ) {
@@ -425,6 +441,7 @@ export function ChessleyWorkspace() {
           for (const pos of existing.analysis.positions) restored.set(pos.ply, pos);
           setEvalMap(restored);
           setLoadedFromCache(true);
+          setLoadedAnalysisDepth(existing.analysis.depth);
           setIsAnalyzing(false);
           setAnalysisProgress(null);
           await updateGameMeta(id, { lastOpenedAt: new Date().toISOString() });
@@ -724,11 +741,21 @@ export function ChessleyWorkspace() {
       setWhatIf(INITIAL_WHAT_IF);
       setLiveEval(null);
 
-      if (record.analysis && record.analysis.positions.length > 0) {
+      if (
+        record.analysis &&
+        record.analysis.analysisVersion === ANALYSIS_VERSION &&
+        record.analysis.positions.length > 0
+      ) {
         const restored = new Map<number, PositionEvaluation>();
         for (const p of record.analysis.positions) restored.set(p.ply, p);
         setEvalMap(restored);
         setLoadedFromCache(true);
+        setLoadedAnalysisDepth(record.analysis.depth);
+      } else if (record.analysis && record.analysis.positions.length > 0) {
+        // Stale v1 analysis — auto-refresh under v2 calibration
+        setEvalMap(new Map());
+        setLoadedFromCache(false);
+        runFullAnalysis(parsed, { forceRefresh: true, source: record.headers.source });
       } else {
         setEvalMap(new Map());
         setLoadedFromCache(false);
@@ -737,7 +764,7 @@ export function ChessleyWorkspace() {
       await updateGameMeta(record.id, { lastOpenedAt: new Date().toISOString() });
       await refreshLibrary();
     },
-    [stopEngine, refreshLibrary],
+    [stopEngine, refreshLibrary, runFullAnalysis],
   );
 
   const handleToggleLibraryStar = useCallback(
@@ -979,13 +1006,14 @@ export function ChessleyWorkspace() {
     ? { name: game.black, elo: game.blackElo, isWhite: false }
     : { name: game.white, elo: game.whiteElo, isWhite: true };
 
-  const nextBestSan = useMemo(() => {
+  const nextHintSan = useMemo(() => {
+    if (!showNextHint) return null;
     const uci = currentEvalForBar?.bestMoveUci;
     return uci ? uciToSan(currentFen, uci) : null;
-  }, [currentEvalForBar, currentFen]);
+  }, [showNextHint, currentEvalForBar, currentFen]);
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col">
       <HeaderBar
         engineStatus={engineStatus}
         settings={settings}
@@ -996,6 +1024,7 @@ export function ChessleyWorkspace() {
         isAnalyzing={isAnalyzing}
         analysisProgress={analysisProgress}
         loadedFromCache={loadedFromCache}
+        loadedAnalysisDepth={loadedAnalysisDepth}
         hasGame={Boolean(game)}
         isOnline={isOnline}
         canInstallPwa={Boolean(installPrompt)}
@@ -1003,8 +1032,8 @@ export function ChessleyWorkspace() {
       />
 
       {errorBanner && (
-        <div className="max-w-[1440px] w-full mx-auto px-4 sm:px-6 mb-2">
-          <div className="rounded-xl border border-red-200 bg-red-50/95 px-4 py-2 text-xs text-red-800 flex items-center justify-between gap-2">
+        <div className="shrink-0 max-w-[1440px] w-full mx-auto px-3 sm:px-5 mb-1">
+          <div className="rounded-xl border border-red-200 bg-red-50/95 px-4 py-1.5 text-xs text-red-800 flex items-center justify-between gap-2">
             <span>{errorBanner}</span>
             <button
               type="button"
@@ -1017,114 +1046,139 @@ export function ChessleyWorkspace() {
         </div>
       )}
 
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 pb-6 pt-1 grid grid-cols-1 lg:grid-cols-[minmax(0,1.08fr)_minmax(360px,0.92fr)] gap-4 items-start">
-        {/* LEFT COLUMN: Players + EvalBar + ChessBoard + Playback */}
-        <section className="flex flex-col gap-2.5 max-w-[660px] w-full mx-auto lg:mx-0 lg:justify-self-end">
-          <div className="flex items-center justify-between px-1 pl-11">
-            <div className="flex items-center gap-2 min-w-0">
-              <span
-                className={`w-3.5 h-3.5 rounded-sm border shrink-0 ${
-                  topPlayer.isWhite ? "bg-white border-slate-400" : "bg-slate-800 border-slate-700"
-                }`}
-              />
-              <span className="text-sm font-bold text-slate-900 truncate">{topPlayer.name}</span>
-              {topPlayer.elo && (
-                <span className="text-xs font-mono text-slate-500">({topPlayer.elo})</span>
+      <main className="flex-1 min-h-0 lg:h-[calc(100vh-56px)] lg:overflow-hidden max-w-[1440px] w-full mx-auto px-3 sm:px-5 pb-3 pt-1 grid grid-cols-1 lg:grid-cols-[minmax(0,1.08fr)_minmax(380px,0.92fr)] gap-4 items-stretch">
+        {/* LEFT COLUMN: Zero-scroll dynamically sized board + player bars + EvalBar + playback */}
+        <section className="flex flex-col justify-center gap-1.5 min-h-0 w-full max-w-[660px] mx-auto lg:mx-0 lg:justify-self-end">
+          <div
+            className="flex flex-col gap-1.5 mx-auto w-full"
+            style={{
+              maxWidth:
+                evalMap.size === 0 && !isAnalyzing
+                  ? "min(100%, calc(100vh - 242px + 42px))"
+                  : "min(100%, calc(100vh - 196px + 42px))",
+            }}
+          >
+            {/* Top Player Bar */}
+            <div className="flex items-center justify-between h-7 px-0.5 pl-10">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`w-3.5 h-3.5 rounded-sm border shrink-0 ${
+                    topPlayer.isWhite ? "bg-white border-slate-400" : "bg-slate-800 border-slate-700"
+                  }`}
+                />
+                <span className="text-sm font-bold text-slate-900 truncate">{topPlayer.name}</span>
+                {topPlayer.elo && (
+                  <span className="text-xs font-mono text-slate-500">({topPlayer.elo})</span>
+                )}
+                <MaterialStrip
+                  missing={topPlayer.isWhite ? material.blackMissing : material.whiteMissing}
+                  colorOfMissing={topPlayer.isWhite ? "b" : "w"}
+                  advantage={
+                    topPlayer.isWhite
+                      ? Math.max(0, material.advantage)
+                      : Math.max(0, -material.advantage)
+                  }
+                />
+              </div>
+              {nextHintSan && !whatIf.active && (
+                <span className="hidden sm:inline text-[11px] font-mono text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2 py-0.5">
+                  Hint: {nextHintSan}
+                </span>
               )}
-              <MaterialStrip
-                missing={topPlayer.isWhite ? material.blackMissing : material.whiteMissing}
-                colorOfMissing={topPlayer.isWhite ? "b" : "w"}
-                advantage={
-                  topPlayer.isWhite
-                    ? Math.max(0, material.advantage)
-                    : Math.max(0, -material.advantage)
-                }
+            </div>
+
+            {/* EvalBar + Dynamic Square ChessBoard */}
+            <div className="flex gap-2.5 items-stretch">
+              <EvalBar
+                scoreCp={currentEvalForBar?.scoreCp ?? null}
+                mate={currentEvalForBar?.mate ?? null}
+                isCheckmate={isCurrentCheckmate}
+                flipped={flipped}
+                isAnalyzing={isAnalyzing || liveEvaluating || whatIf.liveEvaluating}
+              />
+              <div
+                className="flex-1 min-w-0"
+                style={{
+                  maxWidth:
+                    evalMap.size === 0 && !isAnalyzing
+                      ? "min(100%, calc(100vh - 242px))"
+                      : "min(100%, calc(100vh - 200px))",
+                }}
+              >
+                <ChessBoard
+                  fen={currentFen}
+                  flipped={flipped}
+                  lastMove={currentLastMove}
+                  badge={currentBadge}
+                  arrows={boardArrows}
+                  onMove={handleBoardMove}
+                />
+              </div>
+            </div>
+
+            {/* Bottom Player Bar */}
+            <div className="flex items-center justify-between h-7 px-0.5 pl-10">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`w-3.5 h-3.5 rounded-sm border shrink-0 ${
+                    botPlayer.isWhite ? "bg-white border-slate-400" : "bg-slate-800 border-slate-700"
+                  }`}
+                />
+                <span className="text-sm font-bold text-slate-900 truncate">{botPlayer.name}</span>
+                {botPlayer.elo && (
+                  <span className="text-xs font-mono text-slate-500">({botPlayer.elo})</span>
+                )}
+                <MaterialStrip
+                  missing={botPlayer.isWhite ? material.blackMissing : material.whiteMissing}
+                  colorOfMissing={botPlayer.isWhite ? "b" : "w"}
+                  advantage={
+                    botPlayer.isWhite
+                      ? Math.max(0, material.advantage)
+                      : Math.max(0, -material.advantage)
+                  }
+                />
+              </div>
+              <span className="text-[11px] font-mono text-slate-500 truncate ml-2">
+                {game.event} · {game.result}
+              </span>
+            </div>
+
+            {/* Playback Controls */}
+            <div className="pl-10">
+              <PlaybackControls
+                currentPly={currentPly}
+                maxPly={game.moves.length}
+                isPlaying={isPlaying}
+                showBestArrow={showBestArrow}
+                showNextHint={showNextHint}
+                onFirst={() => handleSelectPly(0)}
+                onPrev={() => handleSelectPly(currentPly - 1)}
+                onTogglePlay={() => setIsPlaying((p) => !p)}
+                onNext={() => handleSelectPly(currentPly + 1)}
+                onLast={() => handleSelectPly(game.moves.length)}
+                onFlip={() => setFlipped((f) => !f)}
+                onToggleBestArrow={() => setShowBestArrow((s) => !s)}
+                onToggleNextHint={() => setShowNextHint((s) => !s)}
               />
             </div>
-            {nextBestSan && showBestArrow && !whatIf.active && (
-              <span className="hidden sm:inline text-[11px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5">
-                Best: {nextBestSan}
-              </span>
+
+            {evalMap.size === 0 && !isAnalyzing && (
+              <div className="pl-10">
+                <button
+                  type="button"
+                  onClick={() => runFullAnalysis(game)}
+                  className="w-full rounded-xl bg-gradient-to-r from-teal-600 to-blue-600 hover:from-teal-500 hover:to-blue-500 text-white py-2 text-xs sm:text-sm font-semibold shadow-sm transition active:scale-[0.99]"
+                >
+                  Analyze {game.white} vs {game.black} (Depth{" "}
+                  {useNativeEngine ? settings.reviewDepth : Math.min(settings.reviewDepth, 14)})
+                </button>
+              </div>
             )}
           </div>
-
-          <div className="flex gap-2.5 items-stretch">
-            <EvalBar
-              scoreCp={currentEvalForBar?.scoreCp ?? null}
-              mate={currentEvalForBar?.mate ?? null}
-              flipped={flipped}
-              isAnalyzing={isAnalyzing || liveEvaluating || whatIf.liveEvaluating}
-            />
-            <div className="flex-1 min-w-0">
-              <ChessBoard
-                fen={currentFen}
-                flipped={flipped}
-                lastMove={currentLastMove}
-                badge={currentBadge}
-                arrows={boardArrows}
-                onMove={handleBoardMove}
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between px-1 pl-11">
-            <div className="flex items-center gap-2 min-w-0">
-              <span
-                className={`w-3.5 h-3.5 rounded-sm border shrink-0 ${
-                  botPlayer.isWhite ? "bg-white border-slate-400" : "bg-slate-800 border-slate-700"
-                }`}
-              />
-              <span className="text-sm font-bold text-slate-900 truncate">{botPlayer.name}</span>
-              {botPlayer.elo && (
-                <span className="text-xs font-mono text-slate-500">({botPlayer.elo})</span>
-              )}
-              <MaterialStrip
-                missing={botPlayer.isWhite ? material.blackMissing : material.whiteMissing}
-                colorOfMissing={botPlayer.isWhite ? "b" : "w"}
-                advantage={
-                  botPlayer.isWhite
-                    ? Math.max(0, material.advantage)
-                    : Math.max(0, -material.advantage)
-                }
-              />
-            </div>
-            <span className="text-[11px] font-mono text-slate-500">
-              {game.event} · {game.result}
-            </span>
-          </div>
-
-          <div className="pl-10">
-            <PlaybackControls
-              currentPly={currentPly}
-              maxPly={game.moves.length}
-              isPlaying={isPlaying}
-              showBestArrow={showBestArrow}
-              onFirst={() => handleSelectPly(0)}
-              onPrev={() => handleSelectPly(currentPly - 1)}
-              onTogglePlay={() => setIsPlaying((p) => !p)}
-              onNext={() => handleSelectPly(currentPly + 1)}
-              onLast={() => handleSelectPly(game.moves.length)}
-              onFlip={() => setFlipped((f) => !f)}
-              onToggleBestArrow={() => setShowBestArrow((s) => !s)}
-            />
-          </div>
-
-          {evalMap.size === 0 && !isAnalyzing && (
-            <div className="pl-10">
-              <button
-                type="button"
-                onClick={() => runFullAnalysis(game)}
-                className="w-full rounded-xl bg-gradient-to-r from-teal-600 to-blue-600 hover:from-teal-500 hover:to-blue-500 text-white py-2.5 text-sm font-semibold shadow-sm transition active:scale-[0.99]"
-              >
-                Analyze {game.white} vs {game.black} (Depth{" "}
-                {useNativeEngine ? settings.reviewDepth : Math.min(settings.reviewDepth, 14)})
-              </button>
-            </div>
-          )}
         </section>
 
-        {/* RIGHT COLUMN: Tabbed Review / Moves / Engine / Library */}
-        <section className="w-full max-w-[660px] mx-auto lg:mx-0">
+        {/* RIGHT COLUMN: Internally scrolling Tabbed Review / Moves / Engine / Library */}
+        <section className="w-full max-w-[660px] mx-auto lg:mx-0 min-h-0 h-full overflow-hidden">
           <ReviewPanel
             game={game}
             currentPly={currentPly}
@@ -1135,8 +1189,6 @@ export function ChessleyWorkspace() {
             opening={opening}
             isAnalyzing={isAnalyzing}
             analysisProgress={analysisProgress}
-            showBestArrow={showBestArrow}
-            onToggleBestArrow={() => setShowBestArrow((s) => !s)}
             activeTab={activeTab}
             onChangeTab={setActiveTab}
             whatIf={whatIf}

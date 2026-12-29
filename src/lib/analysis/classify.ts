@@ -2,6 +2,13 @@
  * Chess.com Classification V2 move classifier (all 11 official tiers):
  *   Book, Brilliant (!!), Great (!), Tricky (!?), Best, Excellent, Good,
  *   Inaccuracy (?!), Mistake (?), Miss (×), Blunder (??)
+ *
+ * Calibrated v2 guardrails:
+ *  - Forced-mate blunders NEVER classify as Tricky, Good, or Excellent.
+ *  - Tricky (!?) requires winPctBefore >= 25%, no forced mate allowed, and a real threat/sacrifice.
+ *  - Blunder sensitivity catches moves collapsing from playable (>= -350cp) to lost (<= -450cp)
+ *    even when Expected Points loss is ~0.09–0.19 (e.g., Opera Game 9... b5).
+ *  - Severe drops in already-lost positions (e.g., dropping >= 280cp on 14... Qe6) classify as Blunder.
  */
 import { Chess, type Square, type PieceSymbol } from "chess.js";
 import type { EngineLine, PositionEvaluation } from "@/lib/engine/types";
@@ -18,23 +25,24 @@ const PIECE_VALUE: Record<PieceSymbol, number> = {
   k: 100,
 };
 
-function materialSum(chess: Chess, color: "w" | "b"): number {
-  let sum = 0;
-  for (const row of chess.board()) {
-    for (const sq of row) {
-      if (sq && sq.color === color && sq.type !== "k") {
-        sum += PIECE_VALUE[sq.type];
-      }
-    }
-  }
-  return sum;
+/** Helper: score in centipawns from the mover's perspective (null if forced mate) */
+function moverScoreCp(ev: PositionEvaluation, color: "w" | "b"): number | null {
+  if (ev.scoreCp === null) return null;
+  return color === "w" ? ev.scoreCp : -ev.scoreCp;
 }
 
-/** Detect if a move offers a piece sacrifice (leaves a piece >= 3 en prise or trades down soundly) */
+/** Helper: returns positive mate distance if a forced mate exists AGAINST `color` */
+function mateAgainstMover(ev: PositionEvaluation, color: "w" | "b"): number | null {
+  if (ev.mate === null || ev.mate === 0) return null;
+  if (color === "w" && ev.mate < 0) return Math.abs(ev.mate);
+  if (color === "b" && ev.mate > 0) return Math.abs(ev.mate);
+  return null;
+}
+
+/** Detect if a move directly offers a piece sacrifice (leaves the moved piece >= 3 en prise) */
 export function detectPieceSacrifice(
   fenBefore: string,
   moveUci: string,
-  pvAfter?: EngineLine,
 ): { isSacrifice: boolean; sacrificedPiece: PieceSymbol | null } {
   const chess = new Chess(fenBefore);
   const from = moveUci.slice(0, 2) as Square;
@@ -58,7 +66,6 @@ export function detectPieceSacrifice(
   const capturedVal = moved.captured ? PIECE_VALUE[moved.captured] : 0;
   const movedVal = PIECE_VALUE[moved.piece];
 
-  // Check if the destination piece (value >= 3) is attacked by a cheaper piece or undefended
   const oppAttackers = chess.attackers(to, oppColor);
   const ownDefenders = chess.attackers(to, moverColor);
 
@@ -77,41 +84,14 @@ export function detectPieceSacrifice(
     }
   }
 
-  // Also check if another valuable piece (>= 3) was intentionally left hanging
-  const matBefore = materialSum(new Chess(fenBefore), moverColor) - materialSum(new Chess(fenBefore), oppColor);
-  if (pvAfter && pvAfter.pvUci.length >= 1) {
-    const sim = new Chess(chess.fen());
-    const oppReply = pvAfter.pvUci[0];
-    try {
-      const m = sim.move({
-        from: oppReply.slice(0, 2) as Square,
-        to: oppReply.slice(2, 4) as Square,
-        promotion: oppReply.length > 4 ? (oppReply[4] as PieceSymbol) : undefined,
-      });
-      if (m && m.captured && PIECE_VALUE[m.captured] >= 3) {
-        const matAfterReply = materialSum(sim, moverColor) - materialSum(sim, oppColor);
-        if (matBefore - matAfterReply >= 2) {
-          return { isSacrifice: true, sacrificedPiece: m.captured };
-        }
-      }
-    } catch {
-      // ignore invalid PV reply
-    }
-  }
-
-  // Or if mover captured a smaller piece with a larger one leaving net drop >= 2
-  if (movedVal - capturedVal >= 2 && oppAttackers.length > 0) {
-    return { isSacrifice: true, sacrificedPiece: moved.piece };
-  }
-
   return { isSacrifice: false, sacrificedPiece: null };
 }
 
 /**
  * Heuristic check for Chess.com's "Tricky (!?)" classification:
- * A Good or Inaccuracy move that creates a concrete tactical threat
- * (check, fork attacking >= 2 valuable pieces, mate threat, or sacrifice)
- * while excluding simple retreats and simple recaptures.
+ * Only allowed when winPctBefore >= 25%, no forced mate is allowed, and the move
+ * genuinely creates a concrete tactical threat (check, fork on >= 2 valuable targets,
+ * or sacrifice) while excluding simple retreats and recaptures.
  */
 export function detectTrickyThreat(
   fenBefore: string,
@@ -124,10 +104,7 @@ export function detectTrickyThreat(
   const from = moveUci.slice(0, 2) as Square;
   const to = moveUci.slice(2, 4) as Square;
 
-  // Exclude simple recaptures
-  if (prevMoveCapturedSquare && to === prevMoveCapturedSquare) {
-    return false;
-  }
+  if (prevMoveCapturedSquare && to === prevMoveCapturedSquare) return false;
 
   const chessBefore = new Chess(fenBefore);
   const piece = chessBefore.get(from);
@@ -135,7 +112,6 @@ export function detectTrickyThreat(
   const moverColor = piece.color;
   const oppColor: "w" | "b" = moverColor === "w" ? "b" : "w";
 
-  // Exclude simple backward retreats for non-knights/non-sacrifices
   const fromRank = Number(from[1]);
   const toRank = Number(to[1]);
   const isRetreat = moverColor === "w" ? toRank < fromRank : toRank > fromRank;
@@ -144,9 +120,8 @@ export function detectTrickyThreat(
   const chessAfter = new Chess(fenAfter);
   const bestUci = pvLinesBefore[0]?.pvUci[0];
 
-  // If the best move itself already delivers check, don't label a weaker check as "tricky"
   let bestGivesCheck = false;
-  if (bestUci) {
+  if (bestUci && bestUci.length >= 4) {
     try {
       const bestSim = new Chess(fenBefore);
       bestSim.move({
@@ -163,15 +138,13 @@ export function detectTrickyThreat(
   if (isSacrifice) return true;
   if (chessAfter.isCheck() && !bestGivesCheck) return true;
 
-  // Check if moved piece attacks >= 2 valuable enemy pieces (fork/double threat)
   const valuableAttacked = [];
   for (let r = 1; r <= 8; r++) {
     for (const f of ["a", "b", "c", "d", "e", "f", "g", "h"]) {
       const sq = `${f}${r}` as Square;
       const target = chessAfter.get(sq);
       if (target && target.color === oppColor && (target.type === "k" || PIECE_VALUE[target.type] >= 3)) {
-        const attackers = chessAfter.attackers(sq, moverColor);
-        if (attackers.includes(to)) {
+        if (chessAfter.attackers(sq, moverColor).includes(to)) {
           valuableAttacked.push(sq);
         }
       }
@@ -190,7 +163,6 @@ export interface ClassifyMoveInput {
   evalAfter: PositionEvaluation;
   prevClassification: MoveClassification | null;
   prevMoveCapturedSquare: string | null;
-  playedMateIn?: number | null;
 }
 
 export interface ClassifyMoveResult {
@@ -202,6 +174,8 @@ export interface ClassifyMoveResult {
   isSacrifice: boolean;
   sacrificedPiece: PieceSymbol | null;
   missedMate: boolean;
+  allowsForcedMate: boolean;
+  mateAllowedDistance: number | null;
 }
 
 export function classifyMove(input: ClassifyMoveInput): ClassifyMoveResult {
@@ -219,15 +193,12 @@ export function classifyMove(input: ClassifyMoveInput): ClassifyMoveResult {
 
   const winPctBeforeWhite = evalToWinPercent(evalBefore.scoreCp, evalBefore.mate);
   const winPctAfterWhite = evalToWinPercent(evalAfter.scoreCp, evalAfter.mate);
-
   const winPctBeforeMover = sideWinPercent(winPctBeforeWhite, color);
   const winPctAfterMover = sideWinPercent(winPctAfterWhite, color);
 
   const epBefore = toExpectedPoints(winPctBeforeMover);
   const epAfter = toExpectedPoints(winPctAfterMover);
   const epLoss = Math.max(0, epBefore - epAfter);
-
-  const accuracy = isBook ? 100 : computeMoveAccuracy(winPctBeforeMover, winPctAfterMover);
 
   if (isBook) {
     return {
@@ -239,40 +210,102 @@ export function classifyMove(input: ClassifyMoveInput): ClassifyMoveResult {
       isSacrifice: false,
       sacrificedPiece: null,
       missedMate: false,
+      allowsForcedMate: false,
+      mateAllowedDistance: null,
     };
   }
 
+  const scoreBeforeMover = moverScoreCp(evalBefore, color);
+  const scoreAfterMover = moverScoreCp(evalAfter, color);
+  const mateBeforeAgainst = mateAgainstMover(evalBefore, color);
+  const mateAfterAgainst = mateAgainstMover(evalAfter, color);
+  const allowsForcedMate = mateBeforeAgainst === null && mateAfterAgainst !== null;
+
   const pv1 = evalBefore.lines[0];
   const pv2 = evalBefore.lines[1];
-  const isEngineTopMove = evalBefore.bestMoveUci === moveUci || (pv1?.pvUci[0] === moveUci);
+  const isEngineTopMove = evalBefore.bestMoveUci === moveUci || pv1?.pvUci[0] === moveUci;
 
-  const pv1WinMover = pv1
-    ? sideWinPercent(evalToWinPercent(pv1.scoreCp, pv1.mate), color)
-    : winPctBeforeMover;
-  const pv2WinMover = pv2
-    ? sideWinPercent(evalToWinPercent(pv2.scoreCp, pv2.mate), color)
-    : pv1WinMover;
+  const pv1WinMover = pv1 ? sideWinPercent(evalToWinPercent(pv1.scoreCp, pv1.mate), color) : winPctBeforeMover;
+  const pv2WinMover = pv2 ? sideWinPercent(evalToWinPercent(pv2.scoreCp, pv2.mate), color) : pv1WinMover;
   const uniquenessGap = pv2 ? Math.max(0, pv1WinMover - pv2WinMover) : 0;
 
-  // Check if mover had a forced mate and missed it
   const moverMateBefore =
-    evalBefore.mate !== null &&
-    ((color === "w" && evalBefore.mate > 0) || (color === "b" && evalBefore.mate < 0));
+    evalBefore.mate !== null && ((color === "w" && evalBefore.mate > 0) || (color === "b" && evalBefore.mate < 0));
   const moverMateAfter =
-    evalAfter.mate !== null &&
-    ((color === "w" && evalAfter.mate > 0) || (color === "b" && evalAfter.mate < 0));
+    evalAfter.mate !== null && ((color === "w" && evalAfter.mate > 0) || (color === "b" && evalAfter.mate < 0));
   const missedMate = moverMateBefore && !moverMateAfter;
 
-  const { isSacrifice, sacrificedPiece } = detectPieceSacrifice(
-    fenBefore,
-    moveUci,
-    evalAfter.lines[0],
-  );
+  const { isSacrifice, sacrificedPiece } = detectPieceSacrifice(fenBefore, moveUci);
 
-  // 1. BRILLIANT (!!): top or near-top sound piece sacrifice, not already crushing
+  // 0. FORCED-MATE BLUNDER GUARD (NEVER Tricky / Good / Excellent!)
+  if (allowsForcedMate && mateAfterAgainst !== null) {
+    const isLongLost = scoreBeforeMover !== null && scoreBeforeMover < -600 && mateAfterAgainst > 5;
+    const classification: MoveClassification = isLongLost ? "mistake" : "blunder";
+    const accuracy = computeMoveAccuracy(winPctBeforeMover, winPctAfterMover, {
+      allowsForcedMate: true,
+      mateDistance: mateAfterAgainst,
+      isSevereBlunder: classification === "blunder",
+    });
+    return {
+      classification,
+      epLoss: Math.max(epLoss, 0.25),
+      accuracy,
+      winPctBeforeMover,
+      winPctAfterMover,
+      isSacrifice,
+      sacrificedPiece,
+      missedMate,
+      allowsForcedMate: true,
+      mateAllowedDistance: mateAfterAgainst,
+    };
+  }
+
+  // Also check if already getting mated and sped up mate dramatically? Skip unless not top move.
+  const isPlayableToLostBlunder =
+    !isEngineTopMove &&
+    scoreBeforeMover !== null &&
+    scoreAfterMover !== null &&
+    scoreBeforeMover >= -350 &&
+    scoreAfterMover <= -420 &&
+    epLoss >= 0.09;
+
+  // Severe centipawn collapse even in an already-worse position (e.g., Opera Game 14... Qe6 dropping into Bxd7+!)
+  const isSevereLossCollapse =
+    !isEngineTopMove &&
+    scoreBeforeMover !== null &&
+    scoreAfterMover !== null &&
+    ((scoreBeforeMover < -350 && scoreBeforeMover - scoreAfterMover >= 250) ||
+      (scoreBeforeMover < -600 && scoreAfterMover <= -950 && scoreBeforeMover - scoreAfterMover >= 140));
+
+  if (isPlayableToLostBlunder || isSevereLossCollapse || epLoss > 0.20) {
+    // Check Miss precedence only when opponent just erred and mover dropped winning advantage
+    const oppJustErred =
+      prevClassification === "blunder" ||
+      prevClassification === "mistake" ||
+      prevClassification === "miss";
+    const isMiss = (oppJustErred && winPctBeforeMover >= 55 && epLoss >= 0.14) || (missedMate && epLoss >= 0.10);
+    const classification: MoveClassification = isMiss ? "miss" : "blunder";
+    return {
+      classification,
+      epLoss,
+      accuracy: computeMoveAccuracy(winPctBeforeMover, winPctAfterMover, { isSevereBlunder: true }),
+      winPctBeforeMover,
+      winPctAfterMover,
+      isSacrifice,
+      sacrificedPiece,
+      missedMate,
+      allowsForcedMate: false,
+      mateAllowedDistance: null,
+    };
+  }
+
+  const accuracy = computeMoveAccuracy(winPctBeforeMover, winPctAfterMover);
+
+  // 1. BRILLIANT (!!): top or near-top sound piece sacrifice, NOT already winning/mate
   if (
     isSacrifice &&
     (isEngineTopMove || epLoss <= 0.03) &&
+    evalBefore.mate === null &&
     winPctBeforeMover < 90 &&
     winPctAfterMover >= 45
   ) {
@@ -285,17 +318,20 @@ export function classifyMove(input: ClassifyMoveInput): ClassifyMoveResult {
       isSacrifice: true,
       sacrificedPiece,
       missedMate: false,
+      allowsForcedMate: false,
+      mateAllowedDistance: null,
     };
   }
 
-  // 2. GREAT (!): only move saving/winning the position (large gap between PV1 and PV2)
+  // 2. GREAT (!): only good move / game-changer
   const flippedOutcome =
     (winPctBeforeMover < 40 && winPctAfterMover >= 48) ||
     (winPctBeforeMover >= 42 && winPctBeforeMover <= 68 && winPctAfterMover >= 72);
   if (
     (isEngineTopMove || epLoss <= 0.02) &&
     (uniquenessGap >= 12 || (uniquenessGap >= 8 && flippedOutcome)) &&
-    winPctBeforeMover < 92
+    winPctBeforeMover < 92 &&
+    evalBefore.mate === null
   ) {
     return {
       classification: "great",
@@ -306,6 +342,8 @@ export function classifyMove(input: ClassifyMoveInput): ClassifyMoveResult {
       isSacrifice,
       sacrificedPiece,
       missedMate: false,
+      allowsForcedMate: false,
+      mateAllowedDistance: null,
     };
   }
 
@@ -314,7 +352,7 @@ export function classifyMove(input: ClassifyMoveInput): ClassifyMoveResult {
     prevClassification === "blunder" ||
     prevClassification === "mistake" ||
     prevClassification === "miss";
-  if ((oppJustErred && epLoss >= 0.12) || (missedMate && epLoss >= 0.10)) {
+  if ((oppJustErred && winPctBeforeMover >= 50 && epLoss >= 0.12) || (missedMate && epLoss >= 0.08)) {
     return {
       classification: "miss",
       epLoss,
@@ -324,6 +362,8 @@ export function classifyMove(input: ClassifyMoveInput): ClassifyMoveResult {
       isSacrifice,
       sacrificedPiece,
       missedMate,
+      allowsForcedMate: false,
+      mateAllowedDistance: null,
     };
   }
 
@@ -338,11 +378,13 @@ export function classifyMove(input: ClassifyMoveInput): ClassifyMoveResult {
       isSacrifice,
       sacrificedPiece,
       missedMate: false,
+      allowsForcedMate: false,
+      mateAllowedDistance: null,
     };
   }
 
-  // 5. TRICKY (!?): Good or Inaccuracy creating a practical tactical threat
-  if (epLoss >= 0.02 && epLoss <= 0.10) {
+  // 5. TRICKY (!?): strictly requires winPctBefore >= 25%, no mate allowed, real threat/sacrifice
+  if (winPctBeforeMover >= 25 && epLoss >= 0.02 && epLoss <= 0.10) {
     const isTricky = detectTrickyThreat(
       fenBefore,
       fenAfter,
@@ -361,17 +403,18 @@ export function classifyMove(input: ClassifyMoveInput): ClassifyMoveResult {
         isSacrifice,
         sacrificedPiece,
         missedMate: false,
+        allowsForcedMate: false,
+        mateAllowedDistance: null,
       };
     }
   }
 
-  // 6. Standard Expected Points Loss tiers (Chess.com Classification V2)
+  // 6. Standard Expected Points Loss tiers
   let classification: MoveClassification;
   if (epLoss <= 0.02) classification = "excellent";
   else if (epLoss <= 0.05) classification = "good";
   else if (epLoss <= 0.10) classification = "inaccuracy";
-  else if (epLoss <= 0.20) classification = "mistake";
-  else classification = "blunder";
+  else classification = "mistake";
 
   return {
     classification,
@@ -381,6 +424,8 @@ export function classifyMove(input: ClassifyMoveInput): ClassifyMoveResult {
     winPctAfterMover,
     isSacrifice,
     sacrificedPiece,
-    missedMate,
+    missedMate: false,
+    allowsForcedMate: false,
+    mateAllowedDistance: null,
   };
 }

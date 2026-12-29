@@ -32,6 +32,7 @@ import { ClassificationBadge } from "@/components/ClassificationBadge";
 import { AdvantageGraph } from "@/components/AdvantageGraph";
 import { LibraryPanel } from "@/components/LibraryPanel";
 import { formatEvalScore, evalToWinPercent, sideWinPercent } from "@/lib/analysis/winProbability";
+import { accuracyToStatusColor } from "@/lib/analysis/accuracy";
 
 export interface WhatIfState {
   active: boolean;
@@ -62,8 +63,6 @@ interface ReviewPanelProps {
   opening: { eco: string; name: string } | null;
   isAnalyzing: boolean;
   analysisProgress: { done: number; total: number } | null;
-  showBestArrow: boolean;
-  onToggleBestArrow: () => void;
   activeTab: "review" | "moves" | "engine" | "library";
   onChangeTab: (tab: "review" | "moves" | "engine" | "library") => void;
   whatIf: WhatIfState;
@@ -95,8 +94,6 @@ export function ReviewPanel({
   opening,
   isAnalyzing,
   analysisProgress,
-  showBestArrow,
-  onToggleBestArrow,
   activeTab,
   onChangeTab,
   whatIf,
@@ -139,7 +136,7 @@ export function ReviewPanel({
   }
 
   return (
-    <div className="glass-panel rounded-2xl flex flex-col h-full min-h-[540px] max-h-[calc(100vh-100px)] overflow-hidden">
+    <div className="glass-panel rounded-2xl flex flex-col h-full min-h-[480px] lg:min-h-0 overflow-hidden">
       {/* What-If Active Banner */}
       {whatIf.active && (
         <div className="px-4 py-2.5 bg-violet-50/95 border-b border-violet-200 flex items-center justify-between gap-2">
@@ -160,8 +157,8 @@ export function ReviewPanel({
         </div>
       )}
 
-      {/* Tab Bar */}
-      <div className="px-3 pt-3 pb-2 border-b border-slate-200/70">
+      {/* Tab Bar (sticky above scrolling body) */}
+      <div className="shrink-0 px-3 pt-2.5 pb-2 border-b border-slate-200/70">
         <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-200/55">
           {(
             [
@@ -193,27 +190,82 @@ export function ReviewPanel({
         </div>
       </div>
 
-      {/* Tab Content */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      {/* Tab Content (scrolls internally beneath sticky tabs) */}
+      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
         {/* ==================== TAB 1: REVIEW & COACHING ==================== */}
         {activeTab === "review" && (
           <>
-            {/* Opening Pill */}
-            {opening && (
-              <div className="rounded-xl bg-amber-50/75 border border-amber-200/80 px-3 py-2 flex items-center gap-2 text-xs text-amber-900">
-                <BookOpen size={14} className="text-amber-700 shrink-0" />
-                <span className="font-mono font-bold text-amber-800">{opening.eco}</span>
-                <span className="truncate font-medium">{opening.name}</span>
-              </div>
-            )}
+            {/* Persistent Fixed-Height Move Coach Card (ZERO layout jump on every ply!) */}
+            {(() => {
+              const isStart = currentPly === 0 && !whatIf.active;
+              const isFinalCheckmate =
+                !whatIf.active &&
+                activeMove?.coaching?.motif === "Checkmate";
+              const note = activeMove?.coaching;
+              const cardBg = isStart
+                ? "bg-slate-50/90 border-slate-200/80"
+                : activeMove
+                  ? `${CLASSIFICATION_META[activeMove.classification].bgClass} ${CLASSIFICATION_META[activeMove.classification].borderClass}`
+                  : "bg-slate-50/90 border-slate-200/80";
+
+              return (
+                <div
+                  className={`rounded-2xl border p-3 min-h-[96px] flex flex-col justify-between transition-colors ${cardBg}`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    {activeMove ? (
+                      <ClassificationBadge
+                        classification={activeMove.classification}
+                        size="md"
+                        className="mt-0.5"
+                      />
+                    ) : (
+                      <span className="inline-flex items-center justify-center rounded-full w-6 h-6 bg-slate-900 text-white text-[11px] font-bold shrink-0 mt-0.5">
+                        ♞
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-xs font-bold text-slate-900 truncate">
+                          {isStart
+                            ? "Starting Position"
+                            : note?.headline ||
+                              `${activeMove?.moveNumber}${activeMove?.color === "b" ? "..." : "."} ${activeMove?.san}`}
+                        </div>
+                        {isFinalCheckmate && (
+                          <span className="rounded-full bg-slate-900 text-white px-2 py-0.5 text-[10px] font-bold shrink-0">
+                            {game.result !== "*" ? game.result : "1-0"} · Checkmate
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] font-medium text-slate-500">
+                        {isStart
+                          ? opening
+                            ? `${opening.eco} · ${opening.name}`
+                            : `${game.white} vs ${game.black} · ${game.moves.length} plies`
+                          : activeMove
+                            ? `${note?.motif || "Move Analysis"} · Accuracy ${activeMove.accuracy.toFixed(0)}%`
+                            : "Run analysis to classify moves"}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-700 leading-snug line-clamp-2 mt-1.5">
+                    {isStart
+                      ? "Use arrow keys or Play to step through the game. Toggle Show Best Move in the playback bar to inspect missed moves."
+                      : note?.explanation ||
+                        "Click Analyze to evaluate this position with Stockfish 19."}
+                  </p>
+                </div>
+              );
+            })()}
 
             {/* Progressive Analysis Banner */}
             {isAnalyzing && analysisProgress && (
-              <div className="rounded-xl bg-blue-50/90 border border-blue-200 px-3 py-2 flex items-center justify-between gap-2 text-xs text-blue-800">
+              <div className="rounded-xl bg-blue-50/90 border border-blue-200 px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-blue-800">
                 <span className="flex items-center gap-2">
                   <Activity size={13} className="animate-pulse text-blue-600" />
                   <span className="font-medium tabular-nums">
-                    Streaming Stockfish… {analysisProgress.done}/{analysisProgress.total} positions
+                    Streaming Stockfish… {analysisProgress.done}/{analysisProgress.total}
                   </span>
                 </span>
                 <span className="font-mono text-[11px] font-semibold">
@@ -222,43 +274,12 @@ export function ReviewPanel({
               </div>
             )}
 
-            {/* Active Move Coaching Card */}
-            {activeMove && activeMove.coaching && !whatIf.active && (
-              <div
-                className={`rounded-2xl border p-3.5 space-y-2 ${
-                  CLASSIFICATION_META[activeMove.classification].bgClass
-                } ${CLASSIFICATION_META[activeMove.classification].borderClass}`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <ClassificationBadge classification={activeMove.classification} size="md" />
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 truncate">
-                        {activeMove.moveNumber}.{activeMove.color === "b" ? ".." : ""}{" "}
-                        {activeMove.san} — {activeMove.coaching.headline}
-                      </div>
-                      <div className="text-[10px] font-medium text-slate-500">
-                        {activeMove.coaching.motif} · Move accuracy {activeMove.accuracy.toFixed(0)}%
-                      </div>
-                    </div>
-                  </div>
-                  {activeMove.bestMoveUci && activeMove.bestMoveUci !== activeMove.uci && (
-                    <button
-                      type="button"
-                      onClick={onToggleBestArrow}
-                      className={`rounded-lg px-2 py-1 text-[10px] font-semibold border shrink-0 transition ${
-                        showBestArrow
-                          ? "bg-emerald-600 text-white border-emerald-600"
-                          : "bg-white text-slate-700 border-slate-200 hover:bg-emerald-50"
-                      }`}
-                    >
-                      {showBestArrow ? "Best Shown" : "Show Best"}
-                    </button>
-                  )}
-                </div>
-                <p className="text-xs text-slate-700 leading-relaxed">
-                  {activeMove.coaching.explanation}
-                </p>
+            {/* Opening Pill (compact, sits cleanly under fixed-height Coach Card) */}
+            {opening && (
+              <div className="rounded-xl bg-amber-50/75 border border-amber-200/80 px-3 py-1.5 flex items-center gap-2 text-[11px] text-amber-900">
+                <BookOpen size={13} className="text-amber-700 shrink-0" />
+                <span className="font-mono font-bold text-amber-800">{opening.eco}</span>
+                <span className="truncate font-medium">{opening.name}</span>
               </div>
             )}
 
@@ -317,16 +338,32 @@ export function ReviewPanel({
                         {p.present ? (
                           <div className="flex items-center gap-4">
                             <div className="flex items-center gap-1.5 w-24 justify-end">
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                  accuracyToStatusColor(p.whiteAccuracy) === "green"
+                                    ? "bg-emerald-500"
+                                    : accuracyToStatusColor(p.whiteAccuracy) === "amber"
+                                      ? "bg-amber-500"
+                                      : "bg-red-500"
+                                }`}
+                              />
                               <span className="font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
                                 {p.whiteAccuracy !== null ? `${p.whiteAccuracy.toFixed(0)}%` : "—"}
                               </span>
-                              <ClassificationBadge classification={p.whiteBadge} size="xs" />
                             </div>
                             <div className="flex items-center gap-1.5 w-24 justify-end">
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                  accuracyToStatusColor(p.blackAccuracy) === "green"
+                                    ? "bg-emerald-500"
+                                    : accuracyToStatusColor(p.blackAccuracy) === "amber"
+                                      ? "bg-amber-500"
+                                      : "bg-red-500"
+                                }`}
+                              />
                               <span className="font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
                                 {p.blackAccuracy !== null ? `${p.blackAccuracy.toFixed(0)}%` : "—"}
                               </span>
-                              <ClassificationBadge classification={p.blackBadge} size="xs" />
                             </div>
                           </div>
                         ) : (

@@ -28,7 +28,10 @@ export interface SavedGameHeaders {
   source: GameSource;
 }
 
+export const ANALYSIS_VERSION = 2;
+
 export interface SavedGameAnalysis {
+  analysisVersion?: number;
   depth: number;
   engineVersion: string;
   positions: PositionEvaluation[];
@@ -253,9 +256,11 @@ export async function upsertAnalyzedGame(args: {
   const existing = await getSavedGame(id);
   const now = new Date().toISOString();
 
-  // Only skip overwriting if existing record already has a deeper analysis at same PGN
+  // Only skip overwriting if existing record already has v2 analysis at a strictly deeper depth
   const shouldKeepExistingAnalysis =
-    existing?.analysis && existing.analysis.depth > args.depth;
+    existing?.analysis &&
+    existing.analysis.analysisVersion === ANALYSIS_VERSION &&
+    existing.analysis.depth > args.depth;
 
   const record: SavedGameRecord = {
     id,
@@ -276,6 +281,7 @@ export async function upsertAnalyzedGame(args: {
     analysis: shouldKeepExistingAnalysis
       ? existing.analysis
       : {
+          analysisVersion: ANALYSIS_VERSION,
           depth: args.depth,
           engineVersion: args.engineVersion,
           positions: args.positions,

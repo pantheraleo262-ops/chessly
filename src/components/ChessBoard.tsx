@@ -84,6 +84,8 @@ export function ChessBoard({
     return map;
   }, [chess, selectedSq, interactive]);
 
+  const isCheckmateState = useMemo(() => chess.isCheckmate(), [chess]);
+
   const checkedKingSq = useMemo(() => {
     if (!chess.isCheck()) return null;
     const turn = chess.turn();
@@ -244,13 +246,14 @@ export function ChessBoard({
                   <div className="absolute inset-0 ring-3 ring-inset ring-white/80 pointer-events-none" />
                 )}
 
-                {/* Check halo */}
+                {/* Check / Checkmate halo */}
                 {isKingInCheck && (
                   <div
-                    className="absolute inset-0 pointer-events-none"
+                    className={`absolute inset-0 pointer-events-none ${isCheckmateState ? "ring-3 ring-inset ring-red-600/85" : ""}`}
                     style={{
-                      background:
-                        "radial-gradient(circle, rgba(220,38,38,0.75) 0%, rgba(220,38,38,0.22) 58%, transparent 78%)",
+                      background: isCheckmateState
+                        ? "radial-gradient(circle, rgba(185,28,28,0.92) 0%, rgba(220,38,38,0.45) 62%, transparent 86%)"
+                        : "radial-gradient(circle, rgba(220,38,38,0.75) 0%, rgba(220,38,38,0.22) 58%, transparent 78%)",
                     }}
                   />
                 )}

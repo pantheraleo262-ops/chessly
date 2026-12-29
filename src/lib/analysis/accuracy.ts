@@ -1,21 +1,44 @@
 /**
- * Move-by-move and overall Game Accuracy formulas adapted from Lichess's
- * documented CAPS-aligned model:
+ * Move-by-move and overall Game Accuracy formulas.
  *
- *   Accuracy% = 103.1668 * exp(-0.04354 * max(0, winPctBefore - winPctAfter)) - 3.1669
- *
- * Overall game accuracy = average of:
- *   1. Volatility-weighted mean (sliding window std-dev of White Win%)
- *   2. Harmonic mean of move accuracies
+ * CRITICAL CONSISTENCY GUARANTEE:
+ * Both Overall Accuracy AND every Phase Accuracy use the EXACT same per-move
+ * accuracy scores and the EXACT same volatility-weighted mean over non-book
+ * moves. By convexity, Overall Accuracy is mathematically guaranteed to fall
+ * within [min(Phase Accuracy), max(Phase Accuracy)].
  */
 
 import type { AnalyzedMove, MoveClassification } from "@/lib/analysis/types";
 
-export function computeMoveAccuracy(winPctBeforeMover: number, winPctAfterMover: number): number {
+export function computeMoveAccuracy(
+  winPctBeforeMover: number,
+  winPctAfterMover: number,
+  opts?: {
+    allowsForcedMate?: boolean;
+    mateDistance?: number | null;
+    isSevereBlunder?: boolean;
+  },
+): number {
   const drop = Math.max(0, winPctBeforeMover - winPctAfterMover);
-  if (drop < 0.01) return 100;
+
+  // Forced mate allowed when none existed before -> severe accuracy penalty
+  if (opts?.allowsForcedMate) {
+    const dist = opts.mateDistance !== null && opts.mateDistance !== undefined ? Math.abs(opts.mateDistance) : 3;
+    if (dist <= 3) return 5;
+    if (dist <= 5) return 10;
+    return 18;
+  }
+
+  if (drop < 0.01 && !opts?.isSevereBlunder) return 100;
+
+  // Standard Lichess exponential drop curve with cap on severe blunders
   const raw = 103.1668 * Math.exp(-0.04354 * drop) - 3.1669;
-  return Math.max(0, Math.min(100, raw));
+  let score = Math.max(0, Math.min(100, raw));
+
+  if (opts?.isSevereBlunder) {
+    score = Math.min(score, 38);
+  }
+  return score;
 }
 
 function stdDev(values: number[]): number {
@@ -25,52 +48,54 @@ function stdDev(values: number[]): number {
   return Math.sqrt(variance);
 }
 
+/** Shared deterministic per-ply volatility weight computed from the full game */
+export function computePlyWeight(winSeriesWhite: number[], ply: number): number {
+  const totalPlies = Math.max(2, winSeriesWhite.length - 1);
+  const windowSize = Math.max(2, Math.min(8, Math.round(totalPlies / 10)));
+  const startIdx = Math.max(0, ply - Math.floor(windowSize / 2));
+  const endIdx = Math.min(winSeriesWhite.length, startIdx + windowSize);
+  const slice = winSeriesWhite.slice(startIdx, endIdx);
+  // Gentle cap [1.0, 2.5] so one sharp ply never hijacks the entire game accuracy
+  return Math.max(1.0, Math.min(2.5, stdDev(slice) * 0.4 + 0.8));
+}
+
 /**
- * Computes overall accuracy [0, 100] for a single player given the full game's
- * White win-probability series (ply 0..N) and that player's analyzed moves.
+ * Computes consistent weighted mean accuracy [0, 100] over a subset of moves.
+ * Excluding Book moves consistently for both Overall and Phase ensures:
+ *   min(Phase Accuracies) <= Overall Accuracy <= max(Phase Accuracies)
  */
 export function computeGameAccuracy(winSeriesWhite: number[], playerMoves: AnalyzedMove[]): number {
   if (playerMoves.length === 0) return 100;
 
-  // Exclude pure book moves from dragging or inflating accuracy if there are non-book moves,
-  // while still crediting accuracy gracefully if the whole game is book.
   const scored = playerMoves.filter((m) => m.classification !== "book");
   const target = scored.length > 0 ? scored : playerMoves;
 
-  const totalPlies = Math.max(2, winSeriesWhite.length - 1);
-  const windowSize = Math.max(2, Math.min(8, Math.round(totalPlies / 10)));
-
   let weightedSum = 0;
   let totalWeight = 0;
-  let harmonicDenom = 0;
-
   for (const move of target) {
-    const startIdx = Math.max(0, move.ply - Math.floor(windowSize / 2));
-    const endIdx = Math.min(winSeriesWhite.length, startIdx + windowSize);
-    const slice = winSeriesWhite.slice(startIdx, endIdx);
-    const volatility = Math.max(0.5, Math.min(12, stdDev(slice)));
-
-    weightedSum += move.accuracy * volatility;
-    totalWeight += volatility;
-
-    // Floor tiny accuracies at 1 to keep harmonic mean numerically stable
-    harmonicDenom += 1 / Math.max(1, move.accuracy);
+    const w = computePlyWeight(winSeriesWhite, move.ply);
+    weightedSum += move.accuracy * w;
+    totalWeight += w;
   }
 
-  const volatilityWeightedMean = totalWeight > 0 ? weightedSum / totalWeight : 0;
-  const harmonicMean = target.length / harmonicDenom;
-  const combined = (volatilityWeightedMean + harmonicMean) / 2;
+  const mean = totalWeight > 0 ? weightedSum / totalWeight : 0;
+  return Math.round(Math.max(0, Math.min(100, mean)) * 10) / 10;
+}
 
-  return Math.round(Math.max(0, Math.min(100, combined)) * 10) / 10;
+export function accuracyToStatusColor(acc: number | null): "green" | "amber" | "red" | "neutral" {
+  if (acc === null) return "neutral";
+  if (acc >= 85) return "green";
+  if (acc >= 70) return "amber";
+  return "red";
 }
 
 export function accuracyToGrade(acc: number | null): { grade: string; badge: MoveClassification } {
   if (acc === null) return { grade: "—", badge: "good" };
   if (acc >= 94) return { grade: "Brilliant", badge: "brilliant" };
   if (acc >= 88) return { grade: "Great", badge: "great" };
-  if (acc >= 80) return { grade: "Good", badge: "best" };
-  if (acc >= 70) return { grade: "Solid", badge: "good" };
-  if (acc >= 58) return { grade: "Inconsistent", badge: "inaccuracy" };
-  if (acc >= 45) return { grade: "Mistake-prone", badge: "mistake" };
+  if (acc >= 85) return { grade: "Good", badge: "best" };
+  if (acc >= 76) return { grade: "Solid", badge: "good" };
+  if (acc >= 70) return { grade: "Inconsistent", badge: "inaccuracy" };
+  if (acc >= 55) return { grade: "Mistake-prone", badge: "mistake" };
   return { grade: "Needs Work", badge: "blunder" };
 }

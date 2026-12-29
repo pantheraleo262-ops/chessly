@@ -1,5 +1,5 @@
 /* Chessley Offline-First Service Worker */
-const CACHE_VERSION = "chessley-v1";
+const CACHE_VERSION = "chessley-v2";
 const PRECACHE_URLS = [
   "/",
   "/manifest.json",

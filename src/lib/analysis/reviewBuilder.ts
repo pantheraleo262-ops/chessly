@@ -88,6 +88,7 @@ export function buildProgressiveReview(
       uci: move.uci,
       color: move.color,
       ply,
+      moveNumber: move.moveNumber,
       phase: phases[ply] ?? "middlegame",
       fenBefore: move.fenBefore,
       fenAfter: move.fenAfter,
@@ -98,9 +99,12 @@ export function buildProgressiveReview(
       pvBefore: evalBefore.lines,
       pvAfter: evalAfter.lines,
       missedMate: result.missedMate,
+      allowsForcedMate: result.allowsForcedMate,
+      mateAllowedDistance: result.mateAllowedDistance,
       isSacrifice: result.isSacrifice,
       sacrificedPiece: result.sacrificedPiece,
       opening: moveOpening,
+      result: game.result,
     });
 
     analyzedMoves.set(ply, {
