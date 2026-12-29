@@ -39,22 +39,42 @@ function mateAgainstMover(ev: PositionEvaluation, color: "w" | "b"): number | nu
   return null;
 }
 
-/** Detect if a move directly offers a piece sacrifice (leaves the moved piece >= 3 en prise) */
+function materialBalance(chess: Chess, color: "w" | "b"): number {
+  let mine = 0;
+  let theirs = 0;
+  for (const row of chess.board()) {
+    for (const sq of row) {
+      if (!sq || sq.type === "k") continue;
+      if (sq.color === color) mine += PIECE_VALUE[sq.type];
+      else theirs += PIECE_VALUE[sq.type];
+    }
+  }
+  return mine - theirs;
+}
+
+/**
+ * True-sacrifice 2-3 ply verification along the engine's PV line:
+ * Ensures temporary trades / immediate recaptures aren't misclassified as Brilliant,
+ * while genuine tactical/positional sacrifices (like 10. Nxb5) verify cleanly.
+ */
 export function detectPieceSacrifice(
   fenBefore: string,
   moveUci: string,
+  pvAfter?: EngineLine,
 ): { isSacrifice: boolean; sacrificedPiece: PieceSymbol | null } {
-  const chess = new Chess(fenBefore);
+  const chessBefore = new Chess(fenBefore);
   const from = moveUci.slice(0, 2) as Square;
   const to = moveUci.slice(2, 4) as Square;
   const promotion = moveUci.length > 4 ? (moveUci[4] as PieceSymbol) : undefined;
 
-  const movingPiece = chess.get(from);
+  const movingPiece = chessBefore.get(from);
   if (!movingPiece) return { isSacrifice: false, sacrificedPiece: null };
 
   const moverColor = movingPiece.color;
   const oppColor: "w" | "b" = moverColor === "w" ? "b" : "w";
+  const balanceBefore = materialBalance(chessBefore, moverColor);
 
+  const chess = new Chess(fenBefore);
   let moved;
   try {
     moved = chess.move({ from, to, promotion });
@@ -69,22 +89,51 @@ export function detectPieceSacrifice(
   const oppAttackers = chess.attackers(to, oppColor);
   const ownDefenders = chess.attackers(to, moverColor);
 
-  if (movedVal >= 3 && oppAttackers.length > 0) {
-    const minAttackerVal = Math.min(
-      ...oppAttackers.map((sq) => {
-        const p = chess.get(sq);
-        return p ? PIECE_VALUE[p.type] : 99;
-      }),
-    );
-    const leavesEnPrise =
-      (ownDefenders.length === 0 && movedVal > capturedVal) ||
-      (minAttackerVal < movedVal && movedVal - capturedVal >= 2);
-    if (leavesEnPrise) {
-      return { isSacrifice: true, sacrificedPiece: moved.piece };
+  const candidateEnPrise =
+    movedVal >= 3 &&
+    oppAttackers.length > 0 &&
+    ((ownDefenders.length === 0 && movedVal > capturedVal) ||
+      (Math.min(
+        ...oppAttackers.map((sq) => {
+          const p = chess.get(sq);
+          return p ? PIECE_VALUE[p.type] : 99;
+        }),
+      ) < movedVal &&
+        movedVal - capturedVal >= 2));
+
+  if (!candidateEnPrise) {
+    return { isSacrifice: false, sacrificedPiece: null };
+  }
+
+  // Verify along 2-3 plies of engine PV that mover isn't just immediately winning material back.
+  // Only disqualify when the opponent ACCEPTS the sacrifice (`pvAfter[0]` captures on `to`)
+  // and the mover recovers equal/better material immediately; if PV declines, the sacrifice stands.
+  if (pvAfter && pvAfter.pvUci.length >= 2 && pvAfter.pvUci[0]?.slice(2, 4) === to) {
+    const sim = new Chess(chess.fen());
+    let pliesSimulated = 0;
+    for (let i = 0; i < Math.min(3, pvAfter.pvUci.length); i++) {
+      const u = pvAfter.pvUci[i];
+      if (!u || u.length < 4) break;
+      try {
+        sim.move({
+          from: u.slice(0, 2) as Square,
+          to: u.slice(2, 4) as Square,
+          promotion: u.length > 4 ? (u[4] as PieceSymbol) : undefined,
+        });
+        pliesSimulated += 1;
+      } catch {
+        break;
+      }
+    }
+    if (pliesSimulated >= 2) {
+      const balanceAfterPv = materialBalance(sim, moverColor);
+      if (balanceAfterPv >= balanceBefore) {
+        return { isSacrifice: false, sacrificedPiece: null };
+      }
     }
   }
 
-  return { isSacrifice: false, sacrificedPiece: null };
+  return { isSacrifice: true, sacrificedPiece: moved.piece };
 }
 
 /**
@@ -235,7 +284,11 @@ export function classifyMove(input: ClassifyMoveInput): ClassifyMoveResult {
     evalAfter.mate !== null && ((color === "w" && evalAfter.mate > 0) || (color === "b" && evalAfter.mate < 0));
   const missedMate = moverMateBefore && !moverMateAfter;
 
-  const { isSacrifice, sacrificedPiece } = detectPieceSacrifice(fenBefore, moveUci);
+  const { isSacrifice, sacrificedPiece } = detectPieceSacrifice(
+    fenBefore,
+    moveUci,
+    evalAfter.lines[0],
+  );
 
   // 0. FORCED-MATE BLUNDER GUARD (NEVER Tricky / Good / Excellent!)
   if (allowsForcedMate && mateAfterAgainst !== null) {
@@ -275,7 +328,7 @@ export function classifyMove(input: ClassifyMoveInput): ClassifyMoveResult {
     scoreBeforeMover !== null &&
     scoreAfterMover !== null &&
     ((scoreBeforeMover < -350 && scoreBeforeMover - scoreAfterMover >= 250) ||
-      (scoreBeforeMover < -600 && scoreAfterMover <= -950 && scoreBeforeMover - scoreAfterMover >= 140));
+      (scoreBeforeMover < -600 && scoreAfterMover <= -900 && scoreBeforeMover - scoreAfterMover >= 100));
 
   if (isPlayableToLostBlunder || isSevereLossCollapse || epLoss > 0.20) {
     // Check Miss precedence only when opponent just erred and mover dropped winning advantage

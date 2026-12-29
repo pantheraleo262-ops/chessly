@@ -3,10 +3,11 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Chess, type Square, type PieceSymbol } from "chess.js";
 import type { EngineSettings, EngineStatus, PositionEvaluation } from "@/lib/engine/types";
-import { parsePgn, computeCapturedMaterial, uciToSan, type ParsedGame } from "@/lib/chess/pgn";
+import { parsePgn, computeCapturedMaterial, type ParsedGame } from "@/lib/chess/pgn";
 import { SAMPLE_GAMES } from "@/lib/chess/sampleGames";
 import { buildProgressiveReview } from "@/lib/analysis/reviewBuilder";
 import {
+  ACTIVE_GAME_STORAGE_KEY,
   ANALYSIS_VERSION,
   deleteSavedGame,
   importLibraryJson,
@@ -19,10 +20,21 @@ import {
   type GameSource,
   type SavedGameRecord,
 } from "@/lib/storage/gameLibrary";
+import { countUnmasteredBlunders } from "@/lib/analysis/blunderExtractor";
 import { evalToWinPercent, sideWinPercent, toExpectedPoints } from "@/lib/analysis/winProbability";
+import { getMoodCoachingCopy } from "@/lib/analysis/coaching";
 import { WasmStockfishClient } from "@/lib/engine/wasmClient";
 import type { MoveClassification } from "@/lib/analysis/types";
+import {
+  DEFAULT_USER_PREFS,
+  loadUserPrefs,
+  saveUserPrefs,
+  type UserPreferences,
+} from "@/lib/preferences/userPrefs";
+import { playMoveSound, unlockAudio } from "@/lib/audio/soundEngine";
+import { cancelSpeech, formatCoachingSpeech, speakCoaching } from "@/lib/audio/chessSpeech";
 import { HeaderBar } from "@/components/HeaderBar";
+import { CoachTutorBar } from "@/components/CoachTutorBar";
 import { ChessBoard, type BoardArrow } from "@/components/ChessBoard";
 import { EvalBar } from "@/components/EvalBar";
 import { PlaybackControls } from "@/components/PlaybackControls";
@@ -117,22 +129,37 @@ export function ChessleyWorkspace() {
     exploreDepth: 15,
   });
 
+  // Sound, Animations, Voice Dictation & Coach Mood preferences
+  const [prefs, setPrefs] = useState<UserPreferences>(DEFAULT_USER_PREFS);
+
   // PWA & network state
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
 
-  // Offline Game Library state (unified IndexedDB `chessley-db`)
+  // Offline Game Library state
   const [libraryGames, setLibraryGames] = useState<SavedGameRecord[]>([]);
   const [undoDeleted, setUndoDeleted] = useState<SavedGameRecord | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Progressive evaluation map (updates live as SSE / WASM streams!)
+  // Progressive evaluation map
   const [evalMap, setEvalMap] = useState<Map<number, PositionEvaluation>>(() => new Map());
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
-  const [analysisProgress, setAnalysisProgress] = useState<{ done: number; total: number } | null>(null);
+  const [analysisProgress, setAnalysisProgress] = useState<{
+    done: number;
+    total: number;
+    pass?: 1 | 2;
+  } | null>(null);
   const [loadedFromCache, setLoadedFromCache] = useState<boolean>(false);
   const [loadedAnalysisDepth, setLoadedAnalysisDepth] = useState<number | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  // Animated "Play Best Line" preview state
+  const [bestLinePreview, setBestLinePreview] = useState<{
+    active: boolean;
+    fen: string;
+    lastMove: { from: string; to: string } | null;
+  } | null>(null);
+  const bestLineTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
 
   // Live exploration & What-If state
   const [whatIf, setWhatIf] = useState<WhatIfState>(INITIAL_WHAT_IF);
@@ -143,12 +170,36 @@ export function ChessleyWorkspace() {
   const exploreAbortRef = useRef<AbortController | null>(null);
   const exploreTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wasmRef = useRef<WasmStockfishClient | null>(null);
+  const lastSoundPlyRef = useRef<number>(0);
 
   const activeGameId = useMemo(() => normalizePgnId(game.pgn), [game.pgn]);
   const currentGameSaved = useMemo(
     () => libraryGames.some((r) => r.id === activeGameId),
     [libraryGames, activeGameId],
   );
+  const unmasteredBlundersCount = useMemo(
+    () => countUnmasteredBlunders(libraryGames),
+    [libraryGames],
+  );
+
+  // Remember current game ID for Blunder Lab's "Current Game" scope
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(ACTIVE_GAME_STORAGE_KEY, activeGameId);
+      } catch {
+        // ignore
+      }
+    }
+  }, [activeGameId]);
+
+  const updatePrefs = useCallback((patch: Partial<UserPreferences>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveUserPrefs(next);
+      return next;
+    });
+  }, []);
 
   const refreshLibrary = useCallback(async () => {
     const items = await listSavedGames();
@@ -171,23 +222,17 @@ export function ChessleyWorkspace() {
         }));
       }
     } catch {
-      // Offline / unreachable server -> silently switch to bundled WASM
       setEngineStatus(WASM_FALLBACK_STATUS);
     }
   }, []);
 
-  // Register Service Worker, listen for PWA install prompt, online/offline, load Library & engine status
+  // Init SW, PWA install, online/offline, prefs, library, engine status
   useEffect(() => {
     let active = true;
-
     if (typeof window !== "undefined") {
-      // Service Worker registration for offline PWA
       if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("/sw.js").catch(() => {
-          // ignore SW registration failure in restricted environments
-        });
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
       }
-
       const handleOnline = () => setIsOnline(true);
       const handleOffline = () => setIsOnline(false);
       window.addEventListener("online", handleOnline);
@@ -200,18 +245,16 @@ export function ChessleyWorkspace() {
       window.addEventListener("beforeinstallprompt", handleInstallPrompt);
       window.addEventListener("appinstalled", () => setInstallPrompt(null));
 
-      // Defer initial state reads asynchronously
       Promise.resolve().then(() => {
         if (!active) return;
         setIsOnline(navigator.onLine);
+        setPrefs(loadUserPrefs());
       });
 
-      // Load saved library
       listSavedGames().then((items) => {
         if (active) setLibraryGames(items);
       });
 
-      // Detect dual-mode engine status
       fetch("/api/engine/status", { cache: "no-store" })
         .then((res) => (res.ok ? res.json() : WASM_FALLBACK_STATUS))
         .then((data: EngineStatus) => {
@@ -238,9 +281,10 @@ export function ChessleyWorkspace() {
     return undefined;
   }, []);
 
-  // Immediate cleanup on tab close / hide — zero lingering Stockfish processes!
+  // Cleanup on unload
   useEffect(() => {
     const handleUnload = () => {
+      cancelSpeech();
       analyzeAbortRef.current?.abort();
       exploreAbortRef.current?.abort();
       wasmRef.current?.dispose();
@@ -257,6 +301,7 @@ export function ChessleyWorkspace() {
     return () => {
       window.removeEventListener("pagehide", handleUnload);
       window.removeEventListener("beforeunload", handleUnload);
+      cancelSpeech();
       analyzeAbortRef.current?.abort();
       exploreAbortRef.current?.abort();
     };
@@ -266,21 +311,31 @@ export function ChessleyWorkspace() {
     isOnline && engineStatus?.backend === "native" && engineStatus?.available,
   );
 
-  // Derive progressive review results from evalMap
   const { analyzedMoves, summary, opening } = useMemo(
     () => buildProgressiveReview(game, evalMap),
     [game, evalMap],
   );
 
-  // Active FEN (supports both main game line and What-If sub-variation!)
+  const activeMainMove = analyzedMoves.get(currentPly) ?? null;
+
+  // Clear Best Line preview timers
+  const clearBestLinePreview = useCallback(() => {
+    for (const t of bestLineTimersRef.current) clearTimeout(t);
+    bestLineTimersRef.current = [];
+    setBestLinePreview(null);
+  }, []);
+
+  // Active FEN (Best Line preview > What-If branch > Main game ply)
   const currentFen = useMemo(() => {
+    if (bestLinePreview?.active) return bestLinePreview.fen;
     if (whatIf.active && whatIf.currentIndex >= 0 && whatIf.moves[whatIf.currentIndex]) {
       return whatIf.moves[whatIf.currentIndex].fenAfter;
     }
     return game.fens[currentPly] ?? game.startingFen;
-  }, [game, currentPly, whatIf]);
+  }, [bestLinePreview, game, currentPly, whatIf]);
 
   const currentLastMove = useMemo(() => {
+    if (bestLinePreview?.active) return bestLinePreview.lastMove;
     if (whatIf.active && whatIf.currentIndex >= 0 && whatIf.moves[whatIf.currentIndex]) {
       const m = whatIf.moves[whatIf.currentIndex];
       return { from: m.from, to: m.to };
@@ -290,9 +345,10 @@ export function ChessleyWorkspace() {
       return { from: m.from, to: m.to };
     }
     return null;
-  }, [game, currentPly, whatIf]);
+  }, [bestLinePreview, game, currentPly, whatIf]);
 
   const currentBadge = useMemo(() => {
+    if (bestLinePreview?.active) return null;
     if (whatIf.active) {
       if (whatIf.currentIndex === 0 && whatIf.playedMoveComparison) {
         return {
@@ -302,10 +358,9 @@ export function ChessleyWorkspace() {
       }
       return null;
     }
-    const an = analyzedMoves.get(currentPly);
-    if (!an) return null;
-    return { square: an.to, classification: an.classification };
-  }, [analyzedMoves, currentPly, whatIf]);
+    if (!activeMainMove) return null;
+    return { square: activeMainMove.to, classification: activeMainMove.classification };
+  }, [bestLinePreview, activeMainMove, whatIf]);
 
   const currentEvalForBar = useMemo(() => {
     if (whatIf.active) return whatIf.liveEval ?? evalMap.get(whatIf.anchorPly) ?? null;
@@ -320,13 +375,61 @@ export function ChessleyWorkspace() {
     }
   }, [currentFen]);
 
-  // Multi-color SVG arrow overlay with unambiguous semantics:
-  //  - On Inaccuracy / Mistake / Miss / Blunder / Tricky with Show Best Move enabled:
-  //    draws the MOVER's missed best move from the PRE-MOVE position (matching Coach Card text).
-  //  - Never auto-draws opponent's next move on Book / Best / Brilliant / Great moves;
-  //    only shown when opt-in `Next Hint` is toggled ON.
+  // Play tactile Web Audio + Speech cancellation on every ply navigation
+  useEffect(() => {
+    cancelSpeech();
+    if (currentPly === lastSoundPlyRef.current) return;
+    lastSoundPlyRef.current = currentPly;
+
+    if (currentPly <= 0 || bestLinePreview?.active || whatIf.active) return;
+    const parsedMove = game.moves[currentPly - 1];
+    if (!parsedMove) return;
+
+    const chess = new Chess(parsedMove.fenAfter);
+    const isCastle = parsedMove.san.startsWith("O-O");
+    const isDraw = chess.isStalemate() || chess.isThreefoldRepetition() || chess.isInsufficientMaterial();
+
+    playMoveSound(
+      {
+        isCapture: Boolean(parsedMove.captured),
+        isCastle,
+        isCheck: parsedMove.isCheck && !parsedMove.isCheckmate,
+        isCheckmate: parsedMove.isCheckmate,
+        isDraw,
+        isPromotion: Boolean(parsedMove.promotion),
+        classification: activeMainMove?.classification,
+      },
+      prefs.soundPack,
+      prefs.volume,
+      prefs.muted,
+    );
+
+    if (prefs.voiceDictation && activeMainMove) {
+      const moodCopy = getMoodCoachingCopy(activeMainMove, prefs.coachMood);
+      const speechText = formatCoachingSpeech({
+        san: activeMainMove.san,
+        classification: activeMainMove.classification,
+        remark: moodCopy.explanation,
+      });
+      speakCoaching(speechText);
+    }
+  }, [
+    currentPly,
+    game.moves,
+    activeMainMove,
+    bestLinePreview?.active,
+    whatIf.active,
+    prefs.soundPack,
+    prefs.volume,
+    prefs.muted,
+    prefs.voiceDictation,
+    prefs.coachMood,
+  ]);
+
+  // Unambiguous green arrow semantics
   const boardArrows = useMemo<BoardArrow[]>(() => {
     const out: BoardArrow[] = [];
+    if (bestLinePreview?.active) return out;
     if (whatIf.active) {
       if (whatIf.currentIndex === 0) {
         const m = whatIf.moves[0];
@@ -367,9 +470,11 @@ export function ChessleyWorkspace() {
       }
     }
     return out;
-  }, [whatIf, showBestArrow, showNextHint, analyzedMoves, currentPly, liveEval, evalMap]);
+  }, [bestLinePreview?.active, whatIf, showBestArrow, showNextHint, analyzedMoves, currentPly, liveEval, evalMap]);
 
   const stopEngine = useCallback(async () => {
+    clearBestLinePreview();
+    cancelSpeech();
     analyzeAbortRef.current?.abort();
     exploreAbortRef.current?.abort();
     wasmRef.current?.stop();
@@ -387,9 +492,8 @@ export function ChessleyWorkspace() {
         // ignore
       }
     }
-  }, [useNativeEngine]);
+  }, [clearBestLinePreview, useNativeEngine]);
 
-  // Persist completed full-game analysis into unified `chessley-db` Game Library
   const persistAnalysis = useCallback(
     async (
       targetGame: ParsedGame,
@@ -415,12 +519,13 @@ export function ChessleyWorkspace() {
     [refreshLibrary],
   );
 
-  // Full game batch review (dual-mode: local native Stockfish 19 SSE or bundled Stockfish 19 Lite WASM)
+  // Full game batch review (dual-mode native 2-pass SSE or bundled 2-pass Stockfish 19 Lite WASM)
   const runFullAnalysis = useCallback(
     async (
       targetGame: ParsedGame,
       opts?: { forceRefresh?: boolean; depthOverride?: 12 | 16 | 20; source?: GameSource },
     ) => {
+      unlockAudio();
       const depth = opts?.depthOverride ?? settings.reviewDepth;
       const source = opts?.source ?? gameSource;
       analyzeAbortRef.current?.abort();
@@ -428,10 +533,11 @@ export function ChessleyWorkspace() {
       wasmRef.current?.stop();
       setErrorBanner(null);
 
-      // Check unified IndexedDB Library first (instant load, zero Stockfish load!)
       const id = normalizePgnId(targetGame.pgn);
       if (!opts?.forceRefresh) {
-        const existing = libraryGames.find((r) => r.id === id) ?? (await listSavedGames()).find((r) => r.id === id);
+        const existing =
+          libraryGames.find((r) => r.id === id) ??
+          (await listSavedGames()).find((r) => r.id === id);
         if (
           existing?.analysis &&
           existing.analysis.analysisVersion === ANALYSIS_VERSION &&
@@ -454,30 +560,62 @@ export function ChessleyWorkspace() {
       setLoadedFromCache(false);
       setIsAnalyzing(true);
       setEvalMap(new Map());
-      setAnalysisProgress({ done: 0, total: targetGame.fens.length });
+      setAnalysisProgress({ done: 0, total: targetGame.fens.length, pass: 1 });
 
       const controller = new AbortController();
       analyzeAbortRef.current = controller;
 
-      // WASM path (Vercel serverless, offline PWA, or when native binary absent)
+      // WASM path (2-pass adaptive deepening!)
       if (!useNativeEngine) {
         const wasmDepth = Math.min(depth, 14);
         try {
           if (!wasmRef.current) wasmRef.current = new WasmStockfishClient();
-          const positions: PositionEvaluation[] = [];
+          const positionsMap = new Map<number, PositionEvaluation>();
+          const pass1List: PositionEvaluation[] = [];
+
           for (let i = 0; i < targetGame.fens.length; i++) {
             if (controller.signal.aborted) break;
             const ev = await wasmRef.current.evaluate(targetGame.fens[i], i, wasmDepth, 2);
-            positions.push(ev);
+            positionsMap.set(i, ev);
+            pass1List.push(ev);
             setEvalMap((prev) => {
               const next = new Map(prev);
               next.set(i, ev);
               return next;
             });
-            setAnalysisProgress({ done: i + 1, total: targetGame.fens.length });
+            setAnalysisProgress({ done: i + 1, total: targetGame.fens.length, pass: 1 });
           }
-          if (!controller.signal.aborted && positions.length === targetGame.fens.length) {
-            await persistAnalysis(targetGame, source, positions, wasmDepth, "Stockfish 19 Lite (WASM)");
+
+          // Pass 2 WASM critical deepening (up to 8 critical plies at min(16, wasmDepth + 2), MultiPV 3)
+          if (!controller.signal.aborted && pass1List.length === targetGame.fens.length) {
+            const crit = new Set<number>();
+            for (let i = 1; i < pass1List.length; i++) {
+              const prev = pass1List[i - 1];
+              const cur = pass1List[i];
+              const swing = Math.abs(cur.winPctWhite - prev.winPctWhite);
+              if (swing >= 10 || (prev.mate === null && cur.mate !== null)) {
+                crit.add(i - 1);
+                crit.add(i);
+              }
+            }
+            const critList = Array.from(crit).sort((a, b) => a - b).slice(0, 8);
+            const deepWasm = Math.min(16, wasmDepth + 2);
+            for (const idx of critList) {
+              if (controller.signal.aborted) break;
+              setAnalysisProgress({ done: targetGame.fens.length, total: targetGame.fens.length, pass: 2 });
+              const refined = await wasmRef.current.evaluate(targetGame.fens[idx], idx, deepWasm, 3);
+              positionsMap.set(idx, refined);
+              setEvalMap((prev) => {
+                const next = new Map(prev);
+                next.set(idx, refined);
+                return next;
+              });
+            }
+          }
+
+          if (!controller.signal.aborted && positionsMap.size === targetGame.fens.length) {
+            const ordered = Array.from(positionsMap.values()).sort((a, b) => a.ply - b.ply);
+            await persistAnalysis(targetGame, source, ordered, wasmDepth, "Stockfish 19 Lite (WASM)");
           }
         } catch (err) {
           if (!controller.signal.aborted) {
@@ -489,7 +627,7 @@ export function ChessleyWorkspace() {
         return;
       }
 
-      // Native Local Stockfish 19 SSE path
+      // Native Local Stockfish 19 2-Pass SSE path
       try {
         const res = await fetch("/api/engine/analyze-game", {
           method: "POST",
@@ -512,7 +650,7 @@ export function ChessleyWorkspace() {
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
-        const collected: PositionEvaluation[] = [];
+        const collectedMap = new Map<number, PositionEvaluation>();
         let activeVersion = engineStatus?.version || "Stockfish 19";
 
         while (true) {
@@ -531,18 +669,24 @@ export function ChessleyWorkspace() {
 
             if (ev.type === "start") {
               activeVersion = ev.version;
-              setAnalysisProgress({ done: 0, total: ev.totalPositions });
+              setAnalysisProgress({ done: 0, total: ev.totalPositions, pass: 1 });
             } else if (ev.type === "position") {
-              collected.push(ev.evaluation as PositionEvaluation);
+              const posEval = ev.evaluation as PositionEvaluation;
+              collectedMap.set(posEval.ply, posEval);
               setEvalMap((prev) => {
                 const next = new Map(prev);
-                next.set(ev.evaluation.ply, ev.evaluation);
+                next.set(posEval.ply, posEval);
                 return next;
               });
-              setAnalysisProgress({ done: ev.index + 1, total: ev.total });
+              setAnalysisProgress({
+                done: ev.pass === 2 ? ev.total : ev.index + 1,
+                total: ev.total,
+                pass: ev.pass ?? 1,
+              });
             } else if (ev.type === "complete") {
-              if (collected.length === targetGame.fens.length) {
-                await persistAnalysis(targetGame, source, collected, depth, activeVersion);
+              if (collectedMap.size === targetGame.fens.length) {
+                const ordered = Array.from(collectedMap.values()).sort((a, b) => a.ply - b.ply);
+                await persistAnalysis(targetGame, source, ordered, depth, activeVersion);
               }
             } else if (ev.type === "error") {
               setErrorBanner(ev.message);
@@ -554,9 +698,7 @@ export function ChessleyWorkspace() {
           setErrorBanner(err instanceof Error ? err.message : "Analysis failed.");
         }
       } finally {
-        if (analyzeAbortRef.current === controller) {
-          setIsAnalyzing(false);
-        }
+        if (analyzeAbortRef.current === controller) setIsAnalyzing(false);
         fetchEngineStatus();
       }
     },
@@ -574,7 +716,7 @@ export function ChessleyWorkspace() {
     ],
   );
 
-  // Live MultiPV=3 exploration for What-If sandbox (dual-mode native/WASM)
+  // Live MultiPV=3 exploration for What-If sandbox
   const triggerLiveExplore = useCallback(
     (fen: string, ply: number, isWhatIf: boolean) => {
       if (exploreTimerRef.current) clearTimeout(exploreTimerRef.current);
@@ -709,7 +851,6 @@ export function ChessleyWorkspace() {
     [isAnalyzing, useNativeEngine, settings.exploreDepth, settings.threads, settings.hashMb, game.moves, evalMap],
   );
 
-  // Select/load a new game from Import Modal
   const handleSelectGame = useCallback(
     (pgn: string, opts?: { flipBoard?: boolean; source?: GameSource }) => {
       const parsed = parsePgn(pgn);
@@ -717,6 +858,7 @@ export function ChessleyWorkspace() {
       setIsPlaying(false);
       setGame(parsed);
       setGameSource(opts?.source ?? "pgn");
+      lastSoundPlyRef.current = 0;
       setCurrentPly(0);
       setFlipped(Boolean(opts?.flipBoard));
       setWhatIf(INITIAL_WHAT_IF);
@@ -729,7 +871,6 @@ export function ChessleyWorkspace() {
     [stopEngine, runFullAnalysis],
   );
 
-  // Instant reopen from offline Game Library — ZERO Stockfish load!
   const handleOpenLibraryGame = useCallback(
     async (record: SavedGameRecord) => {
       await stopEngine();
@@ -737,6 +878,7 @@ export function ChessleyWorkspace() {
       setIsPlaying(false);
       setGame(parsed);
       setGameSource(record.headers.source);
+      lastSoundPlyRef.current = 0;
       setCurrentPly(0);
       setFlipped(false);
       setWhatIf(INITIAL_WHAT_IF);
@@ -753,7 +895,6 @@ export function ChessleyWorkspace() {
         setLoadedFromCache(true);
         setLoadedAnalysisDepth(record.analysis.depth);
       } else if (record.analysis && record.analysis.positions.length > 0) {
-        // Stale v1 analysis — auto-refresh under v2 calibration
         setEvalMap(new Map());
         setLoadedFromCache(false);
         runFullAnalysis(parsed, { forceRefresh: true, source: record.headers.source });
@@ -826,9 +967,101 @@ export function ChessleyWorkspace() {
     if (res.outcome === "accepted") setInstallPrompt(null);
   }, [installPrompt]);
 
+  // Animated "Play Best Line" preview (steps through top 4 plies then snaps cleanly back!)
+  const handlePlayBestLinePreview = useCallback(() => {
+    if (bestLinePreview?.active) {
+      clearBestLinePreview();
+      return;
+    }
+    const baseMove = activeMainMove;
+    const isError =
+      baseMove &&
+      (baseMove.classification === "blunder" ||
+        baseMove.classification === "mistake" ||
+        baseMove.classification === "miss" ||
+        baseMove.classification === "inaccuracy" ||
+        baseMove.classification === "tricky");
+    const pv = isError
+      ? baseMove.pvLinesBefore[0]?.pvUci ?? (baseMove.bestMoveUci ? [baseMove.bestMoveUci] : [])
+      : (liveEval ?? evalMap.get(currentPly))?.lines[0]?.pvUci ?? [];
+    const startFen = isError && baseMove ? baseMove.fenBefore : currentFen;
+
+    if (!pv || pv.length === 0) return;
+
+    unlockAudio();
+    clearBestLinePreview();
+    setIsPlaying(false);
+
+    const chess = new Chess(startFen);
+    const steps: Array<{ fen: string; lastMove: { from: string; to: string }; isCapture: boolean; isCheck: boolean }> = [];
+    for (let i = 0; i < Math.min(4, pv.length); i++) {
+      const u = pv[i];
+      try {
+        const m = chess.move({
+          from: u.slice(0, 2) as Square,
+          to: u.slice(2, 4) as Square,
+          promotion: u.length > 4 ? (u[4] as PieceSymbol) : undefined,
+        });
+        if (!m) break;
+        steps.push({
+          fen: chess.fen(),
+          lastMove: { from: m.from, to: m.to },
+          isCapture: Boolean(m.captured),
+          isCheck: chess.isCheck(),
+        });
+      } catch {
+        break;
+      }
+    }
+    if (steps.length === 0) return;
+
+    setBestLinePreview({ active: true, fen: startFen, lastMove: null });
+
+    steps.forEach((step, idx) => {
+      const t = setTimeout(() => {
+        setBestLinePreview({ active: true, fen: step.fen, lastMove: step.lastMove });
+        playMoveSound(
+          { isCapture: step.isCapture, isCheck: step.isCheck },
+          prefs.soundPack,
+          prefs.volume,
+          prefs.muted,
+        );
+      }, (idx + 1) * 580);
+      bestLineTimersRef.current.push(t);
+    });
+
+    const resetT = setTimeout(() => {
+      setBestLinePreview(null);
+    }, (steps.length + 1) * 580 + 450);
+    bestLineTimersRef.current.push(resetT);
+  }, [
+    bestLinePreview?.active,
+    clearBestLinePreview,
+    activeMainMove,
+    liveEval,
+    evalMap,
+    currentPly,
+    currentFen,
+    prefs.soundPack,
+    prefs.volume,
+    prefs.muted,
+  ]);
+
+  // "Retry This Move" quick action -> steps right before the mistake so user plays directly
+  const handleRetryCurrentMove = useCallback(() => {
+    if (currentPly <= 0) return;
+    clearBestLinePreview();
+    setWhatIf(INITIAL_WHAT_IF);
+    setLiveEval(null);
+    lastSoundPlyRef.current = currentPly - 1;
+    setCurrentPly(currentPly - 1);
+  }, [clearBestLinePreview, currentPly]);
+
   // Handle user dragging/clicking a piece on the board -> enter What-If branch!
   const handleBoardMove = useCallback(
     (from: Square, to: Square, promotion?: PieceSymbol): boolean => {
+      unlockAudio();
+      clearBestLinePreview();
       const chess = new Chess(currentFen);
       let moved;
       try {
@@ -837,6 +1070,19 @@ export function ChessleyWorkspace() {
         return false;
       }
       if (!moved) return false;
+
+      playMoveSound(
+        {
+          isCapture: Boolean(moved.captured),
+          isCastle: moved.san.startsWith("O-O"),
+          isCheck: chess.isCheck() && !chess.isCheckmate(),
+          isCheckmate: chess.isCheckmate(),
+          isPromotion: Boolean(moved.promotion),
+        },
+        prefs.soundPack,
+        prefs.volume,
+        prefs.muted,
+      );
 
       if (isAnalyzing) {
         analyzeAbortRef.current?.abort();
@@ -873,11 +1119,23 @@ export function ChessleyWorkspace() {
       triggerLiveExplore(newEntry.fenAfter, nextAnchor + nextIdx + 1, true);
       return true;
     },
-    [currentFen, isAnalyzing, whatIf, currentPly, triggerLiveExplore],
+    [
+      clearBestLinePreview,
+      currentFen,
+      isAnalyzing,
+      whatIf,
+      currentPly,
+      triggerLiveExplore,
+      prefs.soundPack,
+      prefs.volume,
+      prefs.muted,
+    ],
   );
 
   const handlePlayPvLine = useCallback(
     (baseFen: string, pvUci: string[], upToIdx: number) => {
+      unlockAudio();
+      clearBestLinePreview();
       const chess = new Chess(baseFen);
       const added: WhatIfState["moves"] = [];
       for (let i = 0; i <= upToIdx && i < pvUci.length; i++) {
@@ -918,29 +1176,32 @@ export function ChessleyWorkspace() {
       });
       triggerLiveExplore(lastFen, anchor + combined.length, true);
     },
-    [whatIf, currentPly, triggerLiveExplore],
+    [clearBestLinePreview, whatIf, currentPly, triggerLiveExplore],
   );
 
   const handleReturnToMain = useCallback(() => {
+    clearBestLinePreview();
     exploreAbortRef.current?.abort();
     wasmRef.current?.stop();
     const targetPly = whatIf.anchorPly;
     setWhatIf(INITIAL_WHAT_IF);
+    lastSoundPlyRef.current = targetPly;
     setCurrentPly(targetPly);
     setLiveEval(null);
-  }, [whatIf.anchorPly]);
+  }, [clearBestLinePreview, whatIf.anchorPly]);
 
   const handleSelectPly = useCallback(
     (ply: number) => {
+      unlockAudio();
+      clearBestLinePreview();
       const clamped = Math.max(0, Math.min(game.moves.length, ply));
       setWhatIf(INITIAL_WHAT_IF);
       setLiveEval(null);
       setCurrentPly(clamped);
     },
-    [game.moves.length],
+    [clearBestLinePreview, game.moves.length],
   );
 
-  // Auto-play interval
   useEffect(() => {
     if (!isPlaying) return;
     const timer = setInterval(() => {
@@ -955,7 +1216,6 @@ export function ChessleyWorkspace() {
     return () => clearInterval(timer);
   }, [isPlaying, game.moves.length]);
 
-  // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -992,6 +1252,7 @@ export function ChessleyWorkspace() {
         setFlipped((f) => !f);
       } else if (e.key === " ") {
         e.preventDefault();
+        unlockAudio();
         setIsPlaying((p) => !p);
       }
     };
@@ -1007,18 +1268,44 @@ export function ChessleyWorkspace() {
     ? { name: game.black, elo: game.blackElo, isWhite: false }
     : { name: game.white, elo: game.whiteElo, isWhite: true };
 
-  const nextHintSan = useMemo(() => {
-    if (!showNextHint) return null;
-    const uci = currentEvalForBar?.bestMoveUci;
-    return uci ? uciToSan(currentFen, uci) : null;
-  }, [showNextHint, currentEvalForBar, currentFen]);
+  const canPlayBestLine = Boolean(
+    !whatIf.active &&
+      ((activeMainMove &&
+        (activeMainMove.classification === "blunder" ||
+          activeMainMove.classification === "mistake" ||
+          activeMainMove.classification === "miss" ||
+          activeMainMove.classification === "inaccuracy") &&
+        (activeMainMove.pvLinesBefore[0]?.pvUci.length || activeMainMove.bestMoveUci)) ||
+        (liveEval ?? evalMap.get(currentPly))?.lines[0]?.pvUci.length),
+  );
+
+  const handleSpeakNow = () => {
+    unlockAudio();
+    const copy = getMoodCoachingCopy(activeMainMove, prefs.coachMood, {
+      isStart: currentPly === 0 && !whatIf.active,
+      openingLabel: opening ? `${opening.eco} ${opening.name}` : undefined,
+      gameSummaryLabel: `${game.white} vs ${game.black}`,
+    });
+    const text = activeMainMove
+      ? formatCoachingSpeech({
+          san: activeMainMove.san,
+          classification: activeMainMove.classification,
+          remark: copy.explanation,
+        })
+      : copy.explanation;
+    speakCoaching(text);
+  };
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col">
       <HeaderBar
+        activeRoute="analyzer"
+        unmasteredBlundersCount={unmasteredBlundersCount}
         engineStatus={engineStatus}
         settings={settings}
         onChangeSettings={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
+        prefs={prefs}
+        onChangePrefs={updatePrefs}
         onOpenImport={() => setImportOpen(true)}
         onStopEngine={stopEngine}
         onAnalyzeCurrent={() => runFullAnalysis(game, { forceRefresh: true })}
@@ -1048,28 +1335,51 @@ export function ChessleyWorkspace() {
       )}
 
       <main className="flex-1 min-h-0 lg:h-[calc(100vh-56px)] lg:overflow-hidden max-w-[1440px] w-full mx-auto px-3 sm:px-5 pb-3 pt-1 grid grid-cols-1 lg:grid-cols-[minmax(0,1.08fr)_minmax(380px,0.92fr)] gap-4 items-stretch">
-        {/* LEFT COLUMN: Zero-scroll dynamically sized board + player bars + EvalBar + playback */}
+        {/* LEFT COLUMN: CoachTutorBar + Players + EvalBar + Dynamic Square ChessBoard + Playback */}
         <section className="flex flex-col justify-center gap-1.5 min-h-0 w-full max-w-[660px] mx-auto lg:mx-0 lg:justify-self-end">
+          {/* Expressive Coach Tutor Bar directly above the board */}
+          <CoachTutorBar
+            move={whatIf.active ? null : activeMainMove}
+            mood={prefs.coachMood}
+            onChangeMood={(coachMood) => updatePrefs({ coachMood })}
+            isStart={currentPly === 0 && !whatIf.active}
+            openingLabel={opening ? `${opening.eco} · ${opening.name}` : undefined}
+            gameSummaryLabel={`${game.white} vs ${game.black} (${game.moves.length} plies)`}
+            voiceDictation={prefs.voiceDictation}
+            onToggleVoiceDictation={() => {
+              if (prefs.voiceDictation) cancelSpeech();
+              updatePrefs({ voiceDictation: !prefs.voiceDictation });
+            }}
+            onSpeakNow={handleSpeakNow}
+            onPlayBestLine={handlePlayBestLinePreview}
+            canPlayBestLine={canPlayBestLine}
+            playingBestLine={Boolean(bestLinePreview?.active)}
+            onRetryMove={handleRetryCurrentMove}
+            canRetryMove={!whatIf.active && currentPly > 0}
+          />
+
           <div
-            className="flex flex-col gap-1.5 mx-auto w-full"
+            className="flex flex-col gap-1 mx-auto w-full"
             style={{
               maxWidth:
                 evalMap.size === 0 && !isAnalyzing
-                  ? "min(100%, calc(100vh - 242px + 42px))"
-                  : "min(100%, calc(100vh - 196px + 42px))",
+                  ? "min(100%, calc(100vh - 304px + 42px))"
+                  : "min(100%, calc(100vh - 260px + 42px))",
             }}
           >
             {/* Top Player Bar */}
-            <div className="flex items-center justify-between h-7 px-0.5 pl-10">
+            <div className="flex items-center justify-between h-6 px-0.5 pl-10">
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={`w-3.5 h-3.5 rounded-sm border shrink-0 ${
                     topPlayer.isWhite ? "bg-white border-slate-400" : "bg-slate-800 border-slate-700"
                   }`}
                 />
-                <span className="text-sm font-bold text-slate-900 truncate">{topPlayer.name}</span>
+                <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                  {topPlayer.name}
+                </span>
                 {topPlayer.elo && (
-                  <span className="text-xs font-mono text-slate-500">({topPlayer.elo})</span>
+                  <span className="text-[11px] font-mono text-slate-500">({topPlayer.elo})</span>
                 )}
                 <MaterialStrip
                   missing={topPlayer.isWhite ? material.blackMissing : material.whiteMissing}
@@ -1081,14 +1391,14 @@ export function ChessleyWorkspace() {
                   }
                 />
               </div>
-              {nextHintSan && !whatIf.active && (
-                <span className="hidden sm:inline text-[11px] font-mono text-blue-700 bg-blue-50 border border-blue-200 rounded-full px-2 py-0.5">
-                  Hint: {nextHintSan}
+              {bestLinePreview?.active && (
+                <span className="animate-badge-pop text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2 py-0.5">
+                  Previewing Best Line…
                 </span>
               )}
             </div>
 
-            {/* EvalBar + Dynamic Square ChessBoard */}
+            {/* EvalBar + Dynamic Square ChessBoard (1366x768 guardrail: min(100%, calc(100vh - 260px))) */}
             <div className="flex gap-2.5 items-stretch">
               <EvalBar
                 scoreCp={currentEvalForBar?.scoreCp ?? null}
@@ -1102,8 +1412,8 @@ export function ChessleyWorkspace() {
                 style={{
                   maxWidth:
                     evalMap.size === 0 && !isAnalyzing
-                      ? "min(100%, calc(100vh - 242px))"
-                      : "min(100%, calc(100vh - 200px))",
+                      ? "min(100%, calc(100vh - 304px))"
+                      : "min(100%, calc(100vh - 260px))",
                 }}
               >
                 <ChessBoard
@@ -1112,22 +1422,27 @@ export function ChessleyWorkspace() {
                   lastMove={currentLastMove}
                   badge={currentBadge}
                   arrows={boardArrows}
+                  animationsEnabled={prefs.animationsEnabled}
+                  celebrationTriggerKey={`${activeGameId}:${currentPly}:${activeMainMove?.classification ?? "none"}`}
+                  gameResult={game.result}
                   onMove={handleBoardMove}
                 />
               </div>
             </div>
 
             {/* Bottom Player Bar */}
-            <div className="flex items-center justify-between h-7 px-0.5 pl-10">
+            <div className="flex items-center justify-between h-6 px-0.5 pl-10">
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={`w-3.5 h-3.5 rounded-sm border shrink-0 ${
                     botPlayer.isWhite ? "bg-white border-slate-400" : "bg-slate-800 border-slate-700"
                   }`}
                 />
-                <span className="text-sm font-bold text-slate-900 truncate">{botPlayer.name}</span>
+                <span className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                  {botPlayer.name}
+                </span>
                 {botPlayer.elo && (
-                  <span className="text-xs font-mono text-slate-500">({botPlayer.elo})</span>
+                  <span className="text-[11px] font-mono text-slate-500">({botPlayer.elo})</span>
                 )}
                 <MaterialStrip
                   missing={botPlayer.isWhite ? material.blackMissing : material.whiteMissing}
@@ -1154,7 +1469,10 @@ export function ChessleyWorkspace() {
                 showNextHint={showNextHint}
                 onFirst={() => handleSelectPly(0)}
                 onPrev={() => handleSelectPly(currentPly - 1)}
-                onTogglePlay={() => setIsPlaying((p) => !p)}
+                onTogglePlay={() => {
+                  unlockAudio();
+                  setIsPlaying((p) => !p);
+                }}
                 onNext={() => handleSelectPly(currentPly + 1)}
                 onLast={() => handleSelectPly(game.moves.length)}
                 onFlip={() => setFlipped((f) => !f)}
@@ -1179,7 +1497,7 @@ export function ChessleyWorkspace() {
           </div>
         </section>
 
-        {/* RIGHT COLUMN: Internally scrolling Tabbed Review / Moves / Engine / Library */}
+        {/* RIGHT COLUMN: Internally scrolling Review / Moves / Engine / Library */}
         <section className="w-full max-w-[660px] mx-auto lg:mx-0 min-h-0 h-full overflow-hidden">
           <ReviewPanel
             game={game}
@@ -1219,7 +1537,6 @@ export function ChessleyWorkspace() {
         </section>
       </main>
 
-      {/* Undo Delete Toast */}
       {undoDeleted && (
         <div className="animate-sheet-up fixed bottom-4 left-1/2 -translate-x-1/2 z-50 glass-panel-strong rounded-xl px-4 py-2.5 flex items-center gap-3 text-xs shadow-lg">
           <span className="text-slate-800">

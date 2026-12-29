@@ -8,6 +8,10 @@ import { detectPhases } from "../src/lib/analysis/phases";
 import { classifyMove } from "../src/lib/analysis/classify";
 import { buildProgressiveReview } from "../src/lib/analysis/reviewBuilder";
 import { getStockfishManager, getThermalDefaults } from "../src/lib/engine/stockfishManager";
+import { formatSanToSpeech, formatCoachingSpeech } from "../src/lib/audio/chessSpeech";
+import { getMoodCoachingCopy, extractKeyMoments, buildGameStory } from "../src/lib/analysis/coaching";
+import { extractBlunderItemsFromGames, countUnmasteredBlunders } from "../src/lib/analysis/blunderExtractor";
+import { ANALYSIS_VERSION, emptySavedCounts, type SavedGameRecord } from "../src/lib/storage/gameLibrary";
 import type { PositionEvaluation } from "../src/lib/engine/types";
 
 function makeEval(fen: string, ply: number, scoreCp: number | null, mate: number | null, bestMoveUci: string | null, pv2Cp?: number): PositionEvaluation {
@@ -108,7 +112,7 @@ async function main() {
   });
   assert.notEqual(notTricky.classification, "tricky", "Tricky must never trigger when winPctBefore < 25%");
 
-  console.log("5. Real Stockfish 19 v2 Calibration Test on Opera Game (Depth 12)...");
+  console.log("5. Real Stockfish 19 2-Pass Calibration Test on Opera Game (Pass 1 D12 + Pass 2 D15)...");
   const thermal = getThermalDefaults();
   assert.equal(thermal.defaultThreads, 2);
   assert.equal(thermal.defaultHashMb, 128);
@@ -120,6 +124,11 @@ async function main() {
     const ev = await mgr.evaluatePosition({ fen: opera.fens[i], ply: i, depth: 12, multiPV: 2, threads: 2, hashMb: 128 });
     evalMap.set(i, ev);
   }
+  // Pass 2 deepening on critical turning points (like 9... b5 / 10. Nxb5 / 14... Qe6 / 15. Bxd7+)
+  for (const ply of [18, 19, 27, 28, 29]) {
+    const ev2 = await mgr.evaluatePosition({ fen: opera.fens[ply], ply, depth: 15, multiPV: 3, threads: 2, hashMb: 128 });
+    evalMap.set(ply, ev2);
+  }
   mgr.killProcess();
 
   const { analyzedMoves, summary } = buildProgressiveReview(opera, evalMap);
@@ -128,6 +137,7 @@ async function main() {
   const m9b = analyzedMoves.get(18)!; // 9... b5
   const m10w = analyzedMoves.get(19)!; // 10. Nxb5
   const m14b = analyzedMoves.get(28)!; // 14... Qe6
+  const m15w = analyzedMoves.get(29)!; // 15. Bxd7+
   const m15b = analyzedMoves.get(30)!; // 15... Nxd7
   const m16w = analyzedMoves.get(31)!; // 16. Qb8+
   const m17w = analyzedMoves.get(33)!; // 17. Rd8#
@@ -135,6 +145,7 @@ async function main() {
   console.log(`   - 9... b5:    ${m9b.classification} (${m9b.accuracy}%) — "${m9b.coaching?.headline}"`);
   console.log(`   - 10. Nxb5:   ${m10w.classification} (${m10w.accuracy}%) — "${m10w.coaching?.headline}"`);
   console.log(`   - 14... Qe6:  ${m14b.classification} (${m14b.accuracy}%) — "${m14b.coaching?.headline}"`);
+  console.log(`   - 15. Bxd7+:  ${m15w.classification} (${m15w.accuracy}%) — "${m15w.coaching?.headline}"`);
   console.log(`   - 15... Nxd7: ${m15b.classification} (${m15b.accuracy}%) — "${m15b.coaching?.headline}"`);
   console.log(`   - 16. Qb8+:   ${m16w.classification} (${m16w.accuracy}%) — "${m16w.coaching?.headline}"`);
   console.log(`   - 17. Rd8#:   ${m17w.classification} (${m17w.accuracy}%) — "${m17w.coaching?.headline}"`);
@@ -164,7 +175,89 @@ async function main() {
   );
   assert.ok(summary.blackAccuracy < 78, `Expected realistic Black accuracy (<78%) on miniature loss, got ${summary.blackAccuracy}%`);
 
-  console.log("✅ ALL V2 CALIBRATION & CONSISTENCY ASSERTIONS PASSED!");
+  console.log("6. Voice speech formatting, mood coaching, Key Moments & Blunder Lab extractor checks...");
+  const speech1 = formatSanToSpeech("10. Nxb5!!");
+  assert.ok(speech1.toLowerCase().includes("knight takes b5"), `Unexpected speech for 10. Nxb5!!: ${speech1}`);
+  const speechCastle = formatSanToSpeech("O-O-O");
+  assert.ok(speechCastle.toLowerCase().includes("castles queenside"), `Unexpected speech for O-O-O: ${speechCastle}`);
+  const fullSpeech = formatCoachingSpeech({
+    san: "14... Qe6",
+    classification: "blunder",
+    remark: "Allows forced mate in 3",
+  });
+  assert.ok(fullSpeech.includes("Blunder") && fullSpeech.includes("mate in 3"), `Unexpected full coaching speech: ${fullSpeech}`);
+
+  const sunnyCopy = getMoodCoachingCopy(m10w, "cheerful");
+  const sassyCopy = getMoodCoachingCopy(m10w, "sassy");
+  const karpovCopy = getMoodCoachingCopy(m10w, "critical");
+  assert.ok(sunnyCopy.headline && sassyCopy.headline && karpovCopy.headline, "All three coach moods must return headlines");
+  assert.notEqual(sunnyCopy.headline, sassyCopy.headline, "Coach Sunny and Coach Cheeky headlines should differ");
+
+  const keyMoments = extractKeyMoments(analyzedMoves);
+  assert.ok(keyMoments.some((k) => k.ply === 19 && k.classification === "brilliant"), "Key moments must include 10. Nxb5 Brilliant");
+  assert.ok(keyMoments.some((k) => k.ply === 28 && k.classification === "blunder"), "Key moments must include 14... Qe6 Blunder");
+  const story = buildGameStory(opera, analyzedMoves, summary);
+  assert.ok(story && story.length > 20, "Game story headline must be populated");
+
+  assert.equal(ANALYSIS_VERSION, 3, `Expected ANALYSIS_VERSION === 3, got ${ANALYSIS_VERSION}`);
+  const counts = emptySavedCounts();
+  counts.brilliant = summary.counts.w.brilliant + summary.counts.b.brilliant;
+  counts.great = summary.counts.w.great + summary.counts.b.great;
+  counts.tricky = summary.counts.w.tricky + summary.counts.b.tricky;
+  counts.miss = summary.counts.w.miss + summary.counts.b.miss;
+  counts.blunder = summary.counts.w.blunder + summary.counts.b.blunder;
+
+  const mockRecord: SavedGameRecord = {
+    id: "opera-test",
+    pgn: SAMPLE_GAMES[0].pgn,
+    headers: {
+      white: opera.headers.White,
+      black: opera.headers.Black,
+      whiteElo: opera.headers.WhiteElo,
+      blackElo: opera.headers.BlackElo,
+      result: opera.headers.Result,
+      date: opera.headers.Date,
+      event: opera.headers.Event,
+      timeControl: "",
+      eco: summary.opening?.eco ?? opera.headers.ECO,
+      opening: summary.opening?.name ?? opera.headers.Opening,
+      source: "pgn",
+    },
+    analysis: {
+      analysisVersion: ANALYSIS_VERSION,
+      depth: 12,
+      engineVersion: "Stockfish 19",
+      positions: Array.from(evalMap.values()),
+      whiteAccuracy: summary.whiteAccuracy,
+      blackAccuracy: summary.blackAccuracy,
+      whiteGameRating: summary.whiteGameRating,
+      blackGameRating: summary.blackGameRating,
+      phases: summary.phases,
+      opening: summary.opening,
+      takeaways: summary.takeaways,
+    },
+    counts,
+    starred: false,
+    notes: "",
+    tags: [],
+    blunderMastery: {
+      18: { fixedAt: new Date().toISOString(), attempts: 1 },
+    },
+    savedAt: new Date().toISOString(),
+    lastOpenedAt: new Date().toISOString(),
+  };
+
+  const extracted = extractBlunderItemsFromGames([mockRecord]);
+  assert.ok(extracted.length >= 3, `Expected >= 3 blunder items from Opera Game, got ${extracted.length}`);
+  const fixedItem = extracted.find((i) => i.ply === 18);
+  assert.ok(fixedItem?.fixed, "Blunder item for ply 18 (9... b5) should reflect mastery fixed=true");
+  const expectedUnmastered = extracted.filter(
+    (i) => (i.classification === "blunder" || i.classification === "miss") && !i.fixed,
+  ).length;
+  const unmasteredCount = countUnmasteredBlunders([mockRecord]);
+  assert.equal(unmasteredCount, expectedUnmastered, "Unmastered blunder count should match unfixed blunders/misses");
+
+  console.log("✅ ALL V3 UPGRADE, CALIBRATION, MOOD, SPEECH & BLUNDER LAB ASSERTIONS PASSED!");
 }
 
 main().catch((err) => {

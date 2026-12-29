@@ -28,7 +28,13 @@ export interface SavedGameHeaders {
   source: GameSource;
 }
 
-export const ANALYSIS_VERSION = 2;
+export const ANALYSIS_VERSION = 3;
+export const ACTIVE_GAME_STORAGE_KEY = "chessley_active_game_id";
+
+export interface BlunderMasteryEntry {
+  fixedAt: string | null;
+  attempts: number;
+}
 
 export interface SavedGameAnalysis {
   analysisVersion?: number;
@@ -70,6 +76,7 @@ export interface SavedGameRecord {
   starred: boolean;
   notes: string;
   tags: string[];
+  blunderMastery?: Record<number, BlunderMasteryEntry>;
   savedAt: string;
   lastOpenedAt: string;
 }
@@ -297,6 +304,7 @@ export async function upsertAnalyzedGame(args: {
     starred: existing?.starred ?? false,
     notes: existing?.notes ?? "",
     tags: existing?.tags ?? [],
+    blunderMastery: existing?.blunderMastery ?? {},
     savedAt: existing?.savedAt ?? now,
     lastOpenedAt: now,
   };
@@ -385,6 +393,30 @@ export async function importLibraryJson(jsonStr: string): Promise<number> {
     count += 1;
   }
   return count;
+}
+
+export async function markBlunderFixed(gameId: string, ply: number): Promise<SavedGameRecord | null> {
+  const existing = await getSavedGame(gameId);
+  if (!existing) return null;
+  const mastery = { ...(existing.blunderMastery || {}) };
+  const prev = mastery[ply];
+  mastery[ply] = {
+    fixedAt: new Date().toISOString(),
+    attempts: (prev?.attempts ?? 0) + 1,
+  };
+  return saveGameRecord({ ...existing, blunderMastery: mastery });
+}
+
+export async function recordBlunderAttempt(gameId: string, ply: number): Promise<SavedGameRecord | null> {
+  const existing = await getSavedGame(gameId);
+  if (!existing) return null;
+  const mastery = { ...(existing.blunderMastery || {}) };
+  const prev = mastery[ply];
+  mastery[ply] = {
+    fixedAt: prev?.fixedAt ?? null,
+    attempts: (prev?.attempts ?? 0) + 1,
+  };
+  return saveGameRecord({ ...existing, blunderMastery: mastery });
 }
 
 export function triggerDownload(filename: string, content: string, mimeType: string) {

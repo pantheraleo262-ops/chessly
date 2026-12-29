@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useMemo, useRef, useState, useCallback } from "react";
+import React, { useMemo, useRef, useState, useCallback, useEffect } from "react";
 import { Chess, type Square, type PieceSymbol } from "chess.js";
 import type { MoveClassification } from "@/lib/analysis/types";
 import { ClassificationBadge } from "@/components/ClassificationBadge";
+import { BoardCelebrationOverlay } from "@/components/BoardCelebrationOverlay";
 
 export interface BoardArrow {
   from: string;
@@ -19,6 +20,10 @@ interface ChessBoardProps {
   lastMove?: { from: string; to: string } | null;
   badge?: { square: string; classification: MoveClassification } | null;
   arrows?: BoardArrow[];
+  highlightSquares?: string[];
+  animationsEnabled?: boolean;
+  celebrationTriggerKey?: string;
+  gameResult?: string;
   onMove?: (from: Square, to: Square, promotion?: PieceSymbol) => boolean;
 }
 
@@ -39,6 +44,15 @@ function squareToCoords(sq: string, flipped: boolean): { col: number; row: numbe
   return { col: fIdx, row: 8 - rNum };
 }
 
+interface MovingPieceSprite {
+  id: string;
+  piece: string;
+  fromSq: string;
+  toSq: string;
+  dxSquares: number;
+  dySquares: number;
+}
+
 export function ChessBoard({
   fen,
   flipped = false,
@@ -46,6 +60,10 @@ export function ChessBoard({
   lastMove = null,
   badge = null,
   arrows = [],
+  highlightSquares = [],
+  animationsEnabled = true,
+  celebrationTriggerKey = "",
+  gameResult = "1-0",
   onMove,
 }: ChessBoardProps) {
   const boardRef = useRef<HTMLDivElement>(null);
@@ -63,6 +81,15 @@ export function ChessBoard({
     color: "w" | "b";
   } | null>(null);
 
+  // Piece animation tracking (supports normal moves, backward steps, and simultaneous castling!)
+  const prevFenRef = useRef<string>(fen);
+  const [activeAnimations, setActiveAnimations] = useState<{
+    moving: MovingPieceSprite[];
+    captured: { sq: string; piece: string } | null;
+    inFlight: boolean;
+  } | null>(null);
+  const [shakeBoard, setShakeBoard] = useState(false);
+
   const chess = useMemo(() => {
     try {
       return new Chess(fen);
@@ -70,6 +97,107 @@ export function ChessBoard({
       return new Chess();
     }
   }, [fen]);
+
+  // Compute piece movement & capture fade whenever FEN changes
+  useEffect(() => {
+    const prevFen = prevFenRef.current;
+    prevFenRef.current = fen;
+    if (prevFen === fen || !animationsEnabled) {
+      return;
+    }
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+
+    try {
+      const prevChess = new Chess(prevFen);
+      const nextChess = new Chess(fen);
+      const movedFrom: Array<{ sq: string; piece: string }> = [];
+      const movedTo: Array<{ sq: string; piece: string }> = [];
+
+      for (const r of RANKS) {
+        for (const f of FILES) {
+          const sq = `${f}${r}` as Square;
+          const p1 = prevChess.get(sq);
+          const p2 = nextChess.get(sq);
+          const c1 = p1 ? pieceCode(p1.color, p1.type) : null;
+          const c2 = p2 ? pieceCode(p2.color, p2.type) : null;
+          if (c1 !== c2) {
+            if (c1) movedFrom.push({ sq, piece: c1 });
+            if (c2) movedTo.push({ sq, piece: c2 });
+          }
+        }
+      }
+
+      // Match single move (1-2 moved pieces, e.g., normal move or castling King + Rook!)
+      if (movedFrom.length <= 2 && movedTo.length >= 1 && movedTo.length <= 2) {
+        const sprites: MovingPieceSprite[] = [];
+        const usedFrom = new Set<number>();
+        let captured: { sq: string; piece: string } | null = null;
+
+        for (const dest of movedTo) {
+          const matchIdx = movedFrom.findIndex(
+            (src, idx) => !usedFrom.has(idx) && src.piece === dest.piece,
+          );
+          if (matchIdx !== -1) {
+            usedFrom.add(matchIdx);
+            const src = movedFrom[matchIdx];
+            const a = squareToCoords(src.sq, flipped);
+            const b = squareToCoords(dest.sq, flipped);
+            sprites.push({
+              id: `${src.sq}-${dest.sq}-${dest.piece}`,
+              piece: dest.piece,
+              fromSq: src.sq,
+              toSq: dest.sq,
+              dxSquares: a.col - b.col,
+              dySquares: a.row - b.row,
+            });
+          }
+        }
+
+        // Check if a piece was captured on destination square
+        const leftoverSrc = movedFrom.find((_, idx) => !usedFrom.has(idx));
+        if (leftoverSrc && movedTo.some((d) => d.sq === leftoverSrc.sq)) {
+          captured = leftoverSrc;
+        }
+
+        if (sprites.length > 0) {
+          const timer1 = requestAnimationFrame(() => {
+            setActiveAnimations({ moving: sprites, captured, inFlight: false });
+            requestAnimationFrame(() => {
+              setActiveAnimations((cur) => (cur ? { ...cur, inFlight: true } : null));
+            });
+          });
+          const timer2 = setTimeout(() => setActiveAnimations(null), 165);
+          return () => {
+            cancelAnimationFrame(timer1);
+            clearTimeout(timer2);
+            setActiveAnimations(null);
+          };
+        }
+      }
+    } catch {
+      // ignore non-adjacent jumps
+    }
+    return undefined;
+  }, [fen, flipped, animationsEnabled]);
+
+  // Tight horizontal micro-shake on Blunder (??) / Miss (×)
+  useEffect(() => {
+    if (!animationsEnabled || !celebrationTriggerKey) return;
+    if (badge?.classification === "blunder" || badge?.classification === "miss") {
+      const raf = requestAnimationFrame(() => setShakeBoard(true));
+      const t = setTimeout(() => setShakeBoard(false), 240);
+      return () => {
+        cancelAnimationFrame(raf);
+        clearTimeout(t);
+      };
+    }
+    return undefined;
+  }, [celebrationTriggerKey, badge?.classification, animationsEnabled]);
 
   const legalTargets = useMemo(() => {
     const map = new Map<Square, { isCapture: boolean; isPromotion: boolean }>();
@@ -135,7 +263,6 @@ export function ChessBoard({
     if (!interactive || e.button !== 0 || pendingPromo) return;
     const piece = chess.get(sq);
 
-    // If a piece is already selected and user clicks a legal target, move immediately
     if (selectedSq && selectedSq !== sq && legalTargets.has(sq)) {
       attemptMove(selectedSq, sq);
       return;
@@ -189,7 +316,9 @@ export function ChessBoard({
   return (
     <div
       ref={boardRef}
-      className="relative aspect-square w-full select-none touch-none rounded-xl overflow-hidden border border-slate-300/80 shadow-md bg-slate-200"
+      className={`relative aspect-square w-full select-none touch-none rounded-xl overflow-hidden border border-slate-300/80 shadow-md bg-slate-200 ${
+        shakeBoard ? "animate-board-shake" : ""
+      }`}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={() => {
@@ -208,11 +337,16 @@ export function ChessBoard({
             const piece = chess.get(sq);
             const isLastMove = lastMove && (lastMove.from === sq || lastMove.to === sq);
             const isSelected = selectedSq === sq;
+            const isHighlighted = highlightSquares.includes(sq);
             const isHoverTarget = dragState && hoverSq === sq && legalTargets.has(sq);
             const legal = legalTargets.get(sq);
             const isKingInCheck = checkedKingSq === sq;
             const isDraggingSource = dragState?.from === sq;
             const hasBadge = badge?.square === sq;
+
+            const animSprite = activeAnimations?.moving.find((m) => m.toSq === sq);
+            const capturedHere =
+              activeAnimations?.captured?.sq === sq ? activeAnimations.captured : null;
 
             return (
               <div
@@ -236,9 +370,13 @@ export function ChessBoard({
                   />
                 )}
 
-                {/* Selected square tint */}
-                {isSelected && (
-                  <div className="absolute inset-0 bg-blue-500/30 pointer-events-none" />
+                {/* Hint / selected square tint */}
+                {(isSelected || isHighlighted) && (
+                  <div
+                    className={`absolute inset-0 pointer-events-none ${
+                      isHighlighted ? "bg-teal-400/35 ring-2 ring-inset ring-teal-500" : "bg-blue-500/30"
+                    }`}
+                  />
                 )}
 
                 {/* Drag hover ring */}
@@ -278,16 +416,39 @@ export function ChessBoard({
                   </span>
                 )}
 
-                {/* Piece SVG */}
+                {/* Capture shrink-fade pop */}
+                {capturedHere && (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={`/pieces/${capturedHere.piece}.svg`}
+                    alt=""
+                    draggable={false}
+                    className="animate-capture-pop absolute w-[86%] h-[86%] object-contain pointer-events-none"
+                  />
+                )}
+
+                {/* Piece SVG with snappy GPU translate3d transition */}
                 {piece && (
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img
                     src={`/pieces/${pieceCode(piece.color, piece.type)}.svg`}
                     alt={`${piece.color === "w" ? "White" : "Black"} ${piece.type}`}
                     draggable={false}
-                    className={`w-[86%] h-[86%] object-contain pointer-events-none transition-transform duration-75 ${
+                    className={`w-[86%] h-[86%] object-contain pointer-events-none ${
                       isDraggingSource ? "opacity-25" : "opacity-100"
                     }`}
+                    style={
+                      animSprite
+                        ? {
+                            transform: activeAnimations?.inFlight
+                              ? "translate3d(0, 0, 0)"
+                              : `translate3d(${animSprite.dxSquares * 116}%, ${animSprite.dySquares * 116}%, 0)`,
+                            transition: activeAnimations?.inFlight
+                              ? "transform 150ms cubic-bezier(0.22, 1, 0.36, 1)"
+                              : "none",
+                          }
+                        : undefined
+                    }
                   />
                 )}
 
@@ -370,6 +531,17 @@ export function ChessBoard({
         </svg>
       )}
 
+      {/* Celebrations, sparkles & square FX */}
+      <BoardCelebrationOverlay
+        triggerKey={celebrationTriggerKey}
+        classification={badge?.classification ?? null}
+        destinationSquare={badge?.square ?? lastMove?.to ?? null}
+        flipped={flipped}
+        isCheckmate={isCheckmateState}
+        result={gameResult}
+        enabled={animationsEnabled}
+      />
+
       {/* Dragged piece ghost */}
       {dragState && (
         /* eslint-disable-next-line @next/next/no-img-element */
@@ -398,9 +570,7 @@ export function ChessBoard({
             style={{
               left: `${promoPosition.col * 12.5}%`,
               width: "12.5%",
-              ...(promoPosition.placeBelow
-                ? { top: "0%" }
-                : { bottom: "0%" }),
+              ...(promoPosition.placeBelow ? { top: "0%" } : { bottom: "0%" }),
             }}
             onClick={(e) => e.stopPropagation()}
           >

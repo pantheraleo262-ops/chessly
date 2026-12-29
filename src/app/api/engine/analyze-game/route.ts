@@ -1,6 +1,6 @@
 import { Chess } from "chess.js";
 import { getStockfishManager, getThermalDefaults } from "@/lib/engine/stockfishManager";
-import type { AnalyzeGameEvent } from "@/lib/engine/types";
+import type { AnalyzeGameEvent, PositionEvaluation } from "@/lib/engine/types";
 import { evalToWinPercent } from "@/lib/analysis/winProbability";
 
 export const maxDuration = 300;
@@ -17,6 +17,40 @@ function encodeSse(event: AnalyzeGameEvent): Uint8Array {
   return new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
 }
 
+function selectCriticalIndices(evals: PositionEvaluation[], baseDepth: number): number[] {
+  if (baseDepth >= 20) return [];
+  const scores = new Map<number, number>();
+
+  for (let i = 1; i < evals.length; i++) {
+    const prev = evals[i - 1];
+    const cur = evals[i];
+    if (!prev || !cur) continue;
+
+    const swingWin = Math.abs(cur.winPctWhite - prev.winPctWhite);
+    const swingCp =
+      prev.scoreCp !== null && cur.scoreCp !== null ? Math.abs(cur.scoreCp - prev.scoreCp) : 0;
+    const mateAppeared = prev.mate === null && cur.mate !== null;
+    const nearMateCheck = prev.scoreCp !== null && Math.abs(prev.scoreCp) >= 700 && prev.mate === null;
+    const pv1 = prev.lines[0];
+    const pv2 = prev.lines[1];
+    const narrowPvGap =
+      pv1 && pv2 && pv1.scoreCp !== null && pv2.scoreCp !== null && Math.abs(pv1.scoreCp - pv2.scoreCp) < 80;
+
+    if (swingWin >= 9 || swingCp >= 120 || mateAppeared || nearMateCheck || (i >= 10 && narrowPvGap && Math.abs(cur.winPctWhite - 50) < 30)) {
+      const impact = swingWin + Math.min(20, swingCp / 40) + (mateAppeared ? 40 : 0) + (nearMateCheck ? 15 : 0);
+      scores.set(i - 1, Math.max(scores.get(i - 1) ?? 0, impact));
+      scores.set(i, Math.max(scores.get(i) ?? 0, impact));
+    }
+  }
+
+  // Cap Pass 2 to the 12 highest-impact critical positions so laptop thermals stay cool
+  return Array.from(scores.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 12)
+    .map(([idx]) => idx)
+    .sort((a, b) => a - b);
+}
+
 export async function POST(req: Request) {
   let body: AnalyzeRequestBody;
   try {
@@ -29,7 +63,6 @@ export async function POST(req: Request) {
     return new Response(JSON.stringify({ error: "fens array is required" }), { status: 400 });
   }
 
-  // Validate all FENs up front so SF 19 strict-mode never receives invalid input
   for (let i = 0; i < body.fens.length; i++) {
     try {
       new Chess(body.fens[i]);
@@ -47,7 +80,6 @@ export async function POST(req: Request) {
   const mgr = getStockfishManager();
   const abortController = new AbortController();
 
-  // Immediately abort Stockfish when client disconnects / closes tab
   req.signal.addEventListener("abort", () => {
     abortController.abort();
     mgr.stopCurrent("batch-review");
@@ -78,7 +110,6 @@ export async function POST(req: Request) {
       };
 
       try {
-        // Cancel any previous exploration / batch job cleanly
         mgr.stopCurrent();
 
         const status = mgr.getStatus();
@@ -99,7 +130,9 @@ export async function POST(req: Request) {
 
         let prevWinPctWhite = 50;
         let lastProgressSent = 0;
+        const pass1Results: PositionEvaluation[] = [];
 
+        // PASS 1: Fast baseline scan at requested depth
         for (let i = 0; i < body.fens.length; i++) {
           if (abortController.signal.aborted || req.signal.aborted) {
             send({ type: "cancelled" });
@@ -107,7 +140,6 @@ export async function POST(req: Request) {
             return;
           }
 
-          // Use MultiPV=2 by default, escalating to 3 in critical/balanced tactical positions
           const evalDistFromEqual = Math.abs(prevWinPctWhite - 50);
           const positionMultiPV =
             baseMultiPV === 3 ? 3 : i >= 12 && evalDistFromEqual < 22 ? 3 : 2;
@@ -132,18 +164,50 @@ export async function POST(req: Request) {
                   ply: i,
                   currentDepth: curDepth,
                   targetDepth: depth,
+                  pass: 1,
                 });
               }
             },
           });
 
           prevWinPctWhite = evalToWinPercent(evaluation.scoreCp, evaluation.mate);
+          pass1Results.push(evaluation);
 
           send({
             type: "position",
             index: i,
             total: body.fens.length,
             evaluation,
+            pass: 1,
+          });
+        }
+
+        // PASS 2: Adaptive Critical Position Deepening (depth + 3 capped at D20, MultiPV = 3)
+        const criticalIndices = selectCriticalIndices(pass1Results, depth);
+        const deepDepth = Math.min(20, depth + 3);
+        for (let k = 0; k < criticalIndices.length; k++) {
+          if (abortController.signal.aborted || req.signal.aborted) {
+            send({ type: "cancelled" });
+            finish();
+            return;
+          }
+          const idx = criticalIndices[k];
+          const refined = await mgr.evaluatePosition({
+            fen: body.fens[idx],
+            ply: idx,
+            depth: deepDepth,
+            multiPV: 3,
+            threads,
+            hashMb,
+            signal: abortController.signal,
+            jobLabel: "batch-review",
+          });
+          send({
+            type: "position",
+            index: idx,
+            total: body.fens.length,
+            evaluation: refined,
+            pass: 2,
           });
         }
 

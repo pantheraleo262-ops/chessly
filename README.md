@@ -6,7 +6,7 @@
 
 **A free, open-source, local-first Chess Game Analyzer powered by Stockfish 19.**
 
-Full Game Review with all 11 Classification V2 badges, Win%-based accuracy, phase ratings, live What-If branching, coaching insights, Chess.com & Lichess importing, and a persistent offline Game Library — **with zero subscriptions, zero accounts, and zero paywalls.**
+Full Game Review with all 11 Classification V2 badges, an above-the-board Expressive Coach Tutor with 3 moods & voice dictation, a dedicated **Blunder Lab** retry studio, procedural tactile audio & Brilliant sparkles, live What-If branching, Chess.com & Lichess importing, and a persistent offline Game Library — **with zero subscriptions, zero accounts, and zero paywalls.**
 
 <p>
   <a href="https://chessly-psi.vercel.app"><img src="https://img.shields.io/badge/Live%20Demo-chessly--psi.vercel.app-0d9488?style=for-the-badge&logo=vercel&logoColor=white" alt="Live Demo" /></a>
@@ -44,12 +44,24 @@ Most chess platforms lock deep Game Reviews, move classifications, coaching note
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/game-review.png" alt="Chessley v2 Single-Viewport Game Review on 17. Rd8#" width="100%" />
+  <img src="docs/screenshots/game-review.png" alt="Chessley Game Review with Expressive Coach Tutor Bar on 10. Nxb5!!" width="100%" />
   <br />
-  <em>Full zero-scroll 1366×768 workspace on Morphy's Opera Game (1858) — Eval Bar (<code>#</code>), checkmated king highlight, captured material strips, persistent Coach Card, ECO opening detection, consistent Phase Ratings, and Move Classifications.</em>
+  <em>Zero-scroll 1366×768 single-viewport workspace on Morphy's Opera Game (1858) — Above-the-board <strong>Coach Tutor Bar</strong> (Sunny / Cheeky / Karpov + voice dictation), <code>!!</code> Brilliant badge on <code>10. Nxb5</code>, Game Story & Key Moments jump strip, consistent Phase Ratings, and captured material strips.</em>
 </p>
 
 <table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/blunder-lab.png" alt="Dedicated Blunder Lab and Interactive Fix It Retry Studio" />
+      <br />
+      <sub><strong>Blunder Lab (<code>/blunders</code>)</strong><br />Phase & recurring motif diagnostics, Deep Compare refutations, interactive <em>Fix It</em> retry drills with Hint 1/2, and IndexedDB mastery tracking.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/game-library.png" alt="Persistent Offline IndexedDB Game Library" />
+      <br />
+      <sub><strong>Offline IndexedDB Game Library</strong><br />Auto-saved games (<code>analysisVersion: 3</code>) with instant search, filter pills, star/tag/notes, PGN export, and JSON backup/restore.</sub>
+    </td>
+  </tr>
   <tr>
     <td width="50%" align="center">
       <img src="docs/screenshots/live-wasm-tricky.png" alt="Live Vercel WASM mode with Tricky classification and Best Move arrow" />
@@ -57,16 +69,9 @@ Most chess platforms lock deep Game Reviews, move classifications, coaching note
       <sub><strong>Live Cloud / Offline WASM Mode</strong><br />Automatic <code>SF 19 WASM</code> switching on Vercel with <code>!?</code> Tricky coaching note and unambiguous Best Move arrow.</sub>
     </td>
     <td width="50%" align="center">
-      <img src="docs/screenshots/game-library.png" alt="Persistent Offline IndexedDB Game Library" />
+      <img src="docs/screenshots/import-modal.png" alt="3-Tab Import Game Modal with Sample Games" />
       <br />
-      <sub><strong>Offline IndexedDB Game Library</strong><br />Auto-saved games with instant search, filter pills, star/tag/notes, accuracy pills, PGN export, and JSON backup/restore.</sub>
-    </td>
-  </tr>
-  <tr>
-    <td colspan="2" align="center">
-      <img src="docs/screenshots/import-modal.png" alt="3-Tab Import Game Modal with Sample Games" width="76%" />
-      <br />
-      <sub><strong>3-Tab Import Drawer</strong> — Sync recent games from Chess.com or Lichess, paste a direct game URL, upload/paste PGN, or launch 3 built-in offline sample games instantly.</sub>
+      <sub><strong>3-Tab Import Drawer</strong><br />Sync recent games from Chess.com or Lichess, paste a direct game URL, upload/paste PGN, or launch 3 built-in offline sample games.</sub>
     </td>
   </tr>
 </table>
@@ -77,9 +82,12 @@ Most chess platforms lock deep Game Reviews, move classifications, coaching note
 
 | Feature | What It Does |
 |---|---|
-| **All 11 Classification V2 Badges** | Classifies every ply as `Brilliant (!!)`, `Great (!)`, `Tricky (!?)`, `Best`, `Excellent`, `Good`, `Book`, `Inaccuracy (?!)`, `Mistake (?)`, `Miss (×)`, or `Blunder (??)` — with mate-aware blunder guards so forced-mate blunders are never sugarcoated. |
-| **Win% Accuracy & Phase Ratings** | Converts Stockfish centipawns & mate scores to Win Probability via a logistic curve, then calculates mathematically consistent **Opening / Middlegame / Endgame** and overall accuracy plus estimated **Game Rating (Elo)**. |
-| **Dual-Mode Stockfish 19 Engine** | Automatically runs native **Stockfish 19** locally on Windows (thermal-safe defaults: `2 Threads`, `128 MB Hash`) and seamlessly falls back to bundled **`Stockfish 19 Lite WASM` (1.87 MB)** in the browser on Vercel or offline. |
+| **Expressive Coach Tutor & Voice** | Above-the-board tutor bar with animated reacting SVG avatar, 3 switchable moods (**Coach Sunny**, **Coach Cheeky**, **Coach Karpov**), natural SAN-to-Speech Web Speech API dictation, and one-click **Best Line** / **Retry** chips. |
+| **Dedicated Blunder Lab (`/blunders`)** | Full diagnostic workspace breaking down errors across **Opening / Middlegame / Endgame** and motifs (*Allows Forced Mate*, *Fork / Double Attack*, *Pin / Skewer*, *Exposed King*, *Back-Rank Weakness*), with interactive **Fix It** drills and **Deep Compare** refutations persisted in IndexedDB. |
+| **Tactile Audio & Board FX** | Zero-latency offline **Web Audio API** sound engine (`Classic Wood` / `Liquid Glass` / `Off`) with move foley & classification chimes, smooth `150ms` `translate3d` piece animations (incl. simultaneous castling), and HTML5 Canvas **Brilliant** / **Checkmate** sparkle bursts. |
+| **All 11 Classification V2 Badges** | Classifies every ply as `Brilliant (!!)` (with 2–3 ply PV true-sacrifice verification), `Great (!)`, `Tricky (!?)`, `Best`, `Excellent`, `Good`, `Book`, `Inaccuracy (?!)`, `Mistake (?)`, `Miss (×)`, or `Blunder (??)` — with mate-aware blunder guards. |
+| **Adaptive Two-Pass Engine** | Pass 1 scans at user depth (`D12`/`D16`/`D20`) with `MultiPV = 2`; Pass 2 automatically deepens top critical turning points (`depth + 3`, `MultiPV = 3`) natively on **Stockfish 19** (`2 Threads`, `128 MB Hash`) or via bundled **Stockfish 19 Lite WASM**. |
+| **Key Moments & Game Story** | Summarizes the game's narrative turning point alongside a clickable **Key Moments** pill rail and animated **Play Best Line** preview directly on the board. |
 | **Progressive Streaming Review** | Eval Bar, Advantage Timeline graph, classification badges, and accuracies populate live as each ply finishes — start reviewing the opening before the full game completes. |
 | **Live "What-If" Sandbox** | Drag or click any legal piece mid-review to branch non-destructively with a **Q/R/B/N pawn promotion picker**, live `MultiPV = 3` continuations, colored arrows, exact delta vs. the played move, and one-click **Return to Main Game**. |
 | **Actionable Coaching & Report** | Persistent fixed-height Coach Card (zero layout jump) identifies double attacks, hanging pieces, king-safety collapses, forced mates, and opening principles — plus a **Top-3 Improvement Report** for Opening, Tactics, and Endgame. |
@@ -127,9 +135,10 @@ Every move is evaluated with Stockfish 19 (`MultiPV = 2`, escalating to `3` in c
 ```mermaid
 flowchart LR
     subgraph UI["Client UI (Next.js Light Liquid Glass + PWA)"]
-        BOARD["Custom SVG ChessBoard + Arrows + Promo Picker"]
-        REVIEW["Review / Moves / Engine (What-If) / Library Tabs"]
-        IDB["IndexedDB (chessley-db) Offline Library"]
+        BOARD["SVG ChessBoard + Canvas FX + Sound Engine"]
+        TUTOR["CoachTutorBar (Sunny / Cheeky / Karpov + Speech)"]
+        REVIEW["Review / Moves / What-If / Library + /blunders Lab"]
+        IDB["IndexedDB (chessley-db v3) Games & Blunder Mastery"]
         WASM["Stockfish 19 Lite WASM Worker (1.87 MB)"]
         SW["Service Worker (sw.js)"]
     end
@@ -144,7 +153,8 @@ flowchart LR
         SF19["bin/stockfish/stockfish-windows-x86-64-universal.exe"]
     end
 
-    BOARD <--> REVIEW
+    BOARD <--> TUTOR
+    TUTOR <--> REVIEW
     REVIEW <--> IDB
     REVIEW -->|"Vercel / Offline"| WASM
     REVIEW -->|"Local Native (SSE)"| ENG
@@ -194,7 +204,7 @@ npm run dev               # Starts on http://localhost:3000
 | `npm run build` | Build optimized production bundle |
 | `npm run start` | Start production server on port 3000 |
 | `npm run lint` | Run ESLint checks |
-| `npx tsx scripts/verify-analysis.ts` | Run unit tests, ECO checks, and real Stockfish 19 v2 calibration assertions |
+| `npx tsx scripts/verify-analysis.ts` | Run unit tests, speech/mood/blunder checks, and Stockfish 19 calibration assertions |
 | `npm run setup:stockfish` | Detect or download official Stockfish 19 native binary |
 | `npm run setup:wasm` | Re-download `stockfish-19-lite-single.{js,wasm}` into `public/stockfish/` |
 | `npm run setup:openings` | Re-compile the ECO A–E opening dataset into `src/data/openings.json` |
@@ -223,26 +233,29 @@ chessly/
 │   ├── pieces/               # 12 Cburnett SVG chess pieces
 │   ├── stockfish/            # Bundled Stockfish 19 Lite WASM (~1.87 MB, offline-ready)
 │   ├── manifest.json         # PWA manifest
-│   └── sw.js                 # Offline-first Service Worker (chessley-v2)
+│   └── sw.js                 # Offline-first Service Worker (chessley-v4)
 ├── scripts/
 │   ├── setup-stockfish.mjs   # Local native Stockfish 19 detector/installer
 │   ├── setup-wasm.mjs        # Self-hosted Stockfish WASM downloader
 │   ├── setup-openings.mjs    # ECO A–E TSV -> JSON compiler
 │   ├── setup-pieces.mjs      # Cburnett SVG downloader
 │   ├── setup-icons.mjs       # Zero-dep PNG/SVG icon generator
-│   └── verify-analysis.ts    # Automated calibration & engine tests
+│   └── verify-analysis.ts    # Automated calibration, speech, mood & blunder tests
 ├── src/
 │   ├── app/
-│   │   ├── api/engine/       # SSE analyze-game, explore, status, setup, stop
+│   │   ├── api/engine/       # Adaptive 2-pass SSE analyze-game, explore, status, setup, stop
 │   │   ├── api/import/       # Policy-compliant Chess.com, Lichess, and URL routes
-│   │   └── page.tsx          # App entry
-│   ├── components/           # ChessBoard, EvalBar, AdvantageGraph, ReviewPanel, LibraryPanel, ImportModal, HeaderBar
+│   │   ├── blunders/         # Dedicated Blunder Lab & Fix It interactive drill route
+│   │   └── page.tsx          # Analyzer entry
+│   ├── components/           # ChessBoard, CoachTutorBar, BoardCelebrationOverlay, BlunderLabWorkspace, ReviewPanel, LibraryPanel, HeaderBar, SoundFeelPopover
 │   ├── data/openings.json    # 3,865 compiled ECO positions
 │   └── lib/
-│       ├── analysis/         # classify, accuracy, winProbability, openings, phases, coaching, reviewBuilder
+│       ├── analysis/         # classify, accuracy, winProbability, openings, phases, coaching, blunderExtractor, reviewBuilder
+│       ├── audio/            # soundEngine (Web Audio API) & chessSpeech (SAN-to-Speech)
 │       ├── chess/            # pgn parser & 3 preloaded sample games
 │       ├── engine/           # stockfishManager (native UCI) & wasmClient (Web Worker)
-│       └── storage/          # gameLibrary (unified IndexedDB chessley-db v2)
+│       ├── preferences/      # userPrefs (sound pack, mood, animations, speech)
+│       └── storage/          # gameLibrary (IndexedDB chessley-db + Blunder Mastery)
 └── launch-chessley.bat       # One-click Windows local native launcher
 ```
 

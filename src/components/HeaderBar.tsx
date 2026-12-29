@@ -1,46 +1,68 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { Cpu, Upload, ChevronDown, Square, RefreshCw, Sparkles, DownloadCloud, WifiOff } from "lucide-react";
+import Link from "next/link";
+import {
+  Cpu,
+  Upload,
+  ChevronDown,
+  Square,
+  RefreshCw,
+  Sparkles,
+  DownloadCloud,
+  WifiOff,
+  Flame,
+  LayoutGrid,
+} from "lucide-react";
 import type { EngineSettings, EngineStatus } from "@/lib/engine/types";
+import type { UserPreferences } from "@/lib/preferences/userPrefs";
 import {
   BlurIconSwap,
   DrawCheckIcon,
   LetterRoll,
   MagneticButton,
 } from "@/components/MicroInteractions";
+import { SoundFeelPopover } from "@/components/SoundFeelPopover";
 
 interface HeaderBarProps {
+  activeRoute?: "analyzer" | "blunders";
+  unmasteredBlundersCount?: number;
   engineStatus: EngineStatus | null;
   settings: EngineSettings;
   onChangeSettings: (next: Partial<EngineSettings>) => void;
-  onOpenImport: () => void;
-  onStopEngine: () => void;
-  onAnalyzeCurrent: () => void;
-  isAnalyzing: boolean;
-  analysisProgress: { done: number; total: number } | null;
-  loadedFromCache: boolean;
+  prefs: UserPreferences;
+  onChangePrefs: (patch: Partial<UserPreferences>) => void;
+  onOpenImport?: () => void;
+  onStopEngine?: () => void;
+  onAnalyzeCurrent?: () => void;
+  isAnalyzing?: boolean;
+  analysisProgress?: { done: number; total: number } | null;
+  loadedFromCache?: boolean;
   loadedAnalysisDepth?: number | null;
-  hasGame: boolean;
-  isOnline: boolean;
-  canInstallPwa: boolean;
-  onInstallPwa: () => void;
+  hasGame?: boolean;
+  isOnline?: boolean;
+  canInstallPwa?: boolean;
+  onInstallPwa?: () => void;
 }
 
 export function HeaderBar({
+  activeRoute = "analyzer",
+  unmasteredBlundersCount = 0,
   engineStatus,
   settings,
   onChangeSettings,
+  prefs,
+  onChangePrefs,
   onOpenImport,
   onStopEngine,
   onAnalyzeCurrent,
-  isAnalyzing,
-  analysisProgress,
-  loadedFromCache,
+  isAnalyzing = false,
+  analysisProgress = null,
+  loadedFromCache = false,
   loadedAnalysisDepth,
-  hasGame,
-  isOnline,
-  canInstallPwa,
+  hasGame = false,
+  isOnline = true,
+  canInstallPwa = false,
   onInstallPwa,
 }: HeaderBarProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
@@ -66,38 +88,68 @@ export function HeaderBar({
 
   return (
     <header className="sticky top-0 z-40 shrink-0 h-14 px-3 sm:px-5 flex items-center">
-      <div className="max-w-[1440px] w-full mx-auto glass-panel rounded-2xl px-3.5 py-1.5 flex items-center justify-between gap-3">
-        {/* Brand */}
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-slate-900 to-slate-700 text-white flex items-center justify-center shadow-sm shrink-0">
-            <span className="text-lg leading-none select-none" aria-hidden>
-              ♞
-            </span>
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm sm:text-base font-bold tracking-tight text-slate-900 leading-tight">
-                Chessley
-              </h1>
-              <span className="hidden md:inline-flex items-center rounded-full bg-slate-900/5 border border-slate-300/60 px-2 py-0.5 text-[10px] font-medium text-slate-600">
-                Local-First Analyzer
+      <div className="max-w-[1440px] w-full mx-auto glass-panel rounded-2xl px-3 sm:px-4 py-1.5 flex items-center justify-between gap-2.5">
+        {/* Brand + Nav Switch (Analyzer | Blunder Lab) */}
+        <div className="flex items-center gap-3 min-w-0">
+          <Link href="/" className="flex items-center gap-2 min-w-0 group">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-slate-900 to-slate-700 text-white flex items-center justify-center shadow-sm shrink-0">
+              <span className="text-lg leading-none select-none" aria-hidden>
+                ♞
               </span>
             </div>
-            <p className="hidden sm:block text-[11px] text-slate-500 leading-tight truncate">
-              Classification V2 · Live What-If Sandbox
-            </p>
-          </div>
+            <div className="min-w-0 hidden sm:block">
+              <h1 className="text-sm font-bold tracking-tight text-slate-900 leading-tight">
+                Chessley
+              </h1>
+              <p className="text-[10px] text-slate-500 leading-tight truncate">
+                Local-First Analyzer
+              </p>
+            </div>
+          </Link>
+
+          <nav
+            aria-label="Primary sections"
+            className="inline-flex items-center rounded-xl bg-slate-200/65 p-0.5 gap-0.5 shrink-0"
+          >
+            <Link
+              href="/"
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                activeRoute === "analyzer"
+                  ? "bg-white text-slate-900 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <LayoutGrid size={12} />
+              <span>Analyzer</span>
+            </Link>
+            <Link
+              href="/blunders"
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                activeRoute === "blunders"
+                  ? "bg-white text-slate-900 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Flame size={12} className="text-rose-500" />
+              <span>Blunder Lab</span>
+              {unmasteredBlundersCount > 0 && (
+                <span className="rounded-full bg-rose-600 text-white px-1.5 py-0.2 text-[9px] font-mono font-bold leading-tight">
+                  {unmasteredBlundersCount}
+                </span>
+              )}
+            </Link>
+          </nav>
         </div>
 
         {/* Center Status / Progress */}
-        <div className="hidden lg:flex items-center gap-2">
+        <div className="hidden xl:flex items-center gap-2">
           {isAnalyzing && analysisProgress && (
             <div className="flex items-center gap-2.5 rounded-full bg-blue-50/90 border border-blue-200 px-3 py-1 text-xs text-blue-800">
               <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
               <span className="font-medium tabular-nums">
                 Analyzing {analysisProgress.done}/{analysisProgress.total} (D{settings.reviewDepth})
               </span>
-              <div className="w-20 h-1.5 rounded-full bg-blue-200 overflow-hidden">
+              <div className="w-16 h-1.5 rounded-full bg-blue-200 overflow-hidden">
                 <div
                   className="h-full bg-blue-600 transition-all duration-200"
                   style={{
@@ -107,14 +159,16 @@ export function HeaderBar({
                   }}
                 />
               </div>
-              <button
-                type="button"
-                onClick={onStopEngine}
-                className="text-blue-700 hover:text-red-600 font-semibold ml-1"
-                title="Stop Analysis"
-              >
-                Stop
-              </button>
+              {onStopEngine && (
+                <button
+                  type="button"
+                  onClick={onStopEngine}
+                  className="text-blue-700 hover:text-red-600 font-semibold ml-1"
+                  title="Stop Analysis"
+                >
+                  Stop
+                </button>
+              )}
             </div>
           )}
 
@@ -134,12 +188,12 @@ export function HeaderBar({
         </div>
 
         {/* Right Controls */}
-        <div className="flex items-center gap-2 shrink-0">
-          {canInstallPwa && (
+        <div className="flex items-center gap-1.5 shrink-0">
+          {canInstallPwa && onInstallPwa && (
             <button
               type="button"
               onClick={onInstallPwa}
-              className="animate-badge-pop hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1.5 text-xs font-semibold shadow-xs transition active:scale-95"
+              className="animate-badge-pop hidden md:inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1.5 text-xs font-semibold shadow-xs transition active:scale-95"
               title="Install Chessley as an offline desktop/web app"
             >
               <DownloadCloud size={14} />
@@ -147,12 +201,14 @@ export function HeaderBar({
             </button>
           )}
 
+          <SoundFeelPopover prefs={prefs} onChangePrefs={onChangePrefs} />
+
           {/* Engine Status Pill + Settings Popover */}
           <div className="relative" ref={popRef}>
             <button
               type="button"
               onClick={() => setPopoverOpen((o) => !o)}
-              className="glass-pill rounded-xl px-2.5 py-1.5 flex items-center gap-2 text-xs hover:bg-white transition"
+              className="glass-pill rounded-xl px-2.5 py-1.5 flex items-center gap-1.5 text-xs hover:bg-white transition"
             >
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
@@ -162,11 +218,11 @@ export function HeaderBar({
                 }`}
               />
               <span className="font-mono font-semibold text-slate-800">{shortVersion}</span>
-              <span className="hidden md:inline text-slate-400">·</span>
-              <span className="hidden md:inline font-mono text-[11px] text-slate-600">
+              <span className="hidden lg:inline text-slate-400">·</span>
+              <span className="hidden lg:inline font-mono text-[11px] text-slate-600">
                 {isNative
                   ? `${settings.threads}T · ${settings.hashMb}MB · D${settings.reviewDepth}`
-                  : `Offline Ready · D${Math.min(settings.reviewDepth, 16)}`}
+                  : `Offline · D${Math.min(settings.reviewDepth, 14)}`}
               </span>
               <ChevronDown size={13} className="text-slate-400" />
             </button>
@@ -201,16 +257,13 @@ export function HeaderBar({
                 {engineStatus && (
                   <div className="text-[11px] text-slate-500 flex items-center justify-between">
                     <span className="truncate pr-2">{engineStatus.cpuModel}</span>
-                    <span className="font-mono shrink-0">
-                      {engineStatus.logicalCores} logical
-                    </span>
+                    <span className="font-mono shrink-0">{engineStatus.logicalCores} logical</span>
                   </div>
                 )}
 
-                {/* Thermal-safe Review Depth */}
                 <div className="space-y-1.5">
                   <div className="flex justify-between font-medium text-slate-700">
-                    <span>Full Review Depth</span>
+                    <span>Full Review Depth (2-Pass)</span>
                     <span className="font-mono text-slate-900">Depth {settings.reviewDepth}</span>
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -231,7 +284,6 @@ export function HeaderBar({
                   </div>
                 </div>
 
-                {/* Thermal-safe Thread Slider & Hash (native mode only) */}
                 {isNative ? (
                   <>
                     <div className="space-y-1">
@@ -288,24 +340,26 @@ export function HeaderBar({
                   </div>
                 )}
 
-                <div className="pt-1 border-t border-slate-200/80 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onStopEngine();
-                      setPopoverOpen(false);
-                    }}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 py-1.5 font-medium hover:bg-red-50 hover:text-red-700 hover:border-red-200 transition"
-                  >
-                    <Square size={12} />
-                    <span>Stop / Idle</span>
-                  </button>
-                </div>
+                {onStopEngine && (
+                  <div className="pt-1 border-t border-slate-200/80 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onStopEngine();
+                        setPopoverOpen(false);
+                      }}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 py-1.5 font-medium hover:bg-red-50 hover:text-red-700 hover:border-red-200 transition"
+                    >
+                      <Square size={12} />
+                      <span>Stop / Idle</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
 
-          {hasGame && (
+          {hasGame && onAnalyzeCurrent && (
             <button
               type="button"
               onClick={onAnalyzeCurrent}
@@ -322,15 +376,22 @@ export function HeaderBar({
             </button>
           )}
 
-          <MagneticButton
-            type="button"
-            strength={4}
-            onClick={onOpenImport}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-1.5 text-xs font-semibold shadow-sm"
-          >
-            <Upload size={14} />
-            <LetterRoll text="Import Game" />
-          </MagneticButton>
+          {onOpenImport && (
+            <MagneticButton
+              type="button"
+              strength={4}
+              onClick={onOpenImport}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 text-xs font-semibold shadow-sm"
+            >
+              <Upload size={14} />
+              <span className="sm:hidden">
+                <LetterRoll text="Import" />
+              </span>
+              <span className="hidden sm:inline-flex">
+                <LetterRoll text="Import Game" />
+              </span>
+            </MagneticButton>
+          )}
         </div>
       </div>
     </header>

@@ -1,17 +1,20 @@
 /**
- * Rule-based chess coaching engine that generates concise, non-redundant
- * human-readable coaching notes for EVERY ply (ensuring a fixed-height Coach Card
- * with zero layout jump) plus the top-3 Game Improvement Report.
+ * Rule-based chess coaching engine generating concrete motif notes,
+ * 3 distinct Coach Moods (Cheerful Sunny, Sassy Cheeky, Critical Karpov),
+ * Key Moments strip data, 1-sentence Game Story summaries, and Top-3 Improvement Reports.
  */
 import { Chess, type Square, type PieceSymbol } from "chess.js";
 import type {
   AnalyzedMove,
   CoachingNote,
+  GameReviewSummary,
   ImprovementTakeaway,
   MoveClassification,
   PhaseRating,
 } from "@/lib/analysis/types";
 import type { EngineLine } from "@/lib/engine/types";
+import type { ParsedGame } from "@/lib/chess/pgn";
+import type { CoachMood } from "@/lib/preferences/userPrefs";
 
 const PIECE_NAME: Record<PieceSymbol, string> = {
   p: "pawn",
@@ -52,7 +55,6 @@ function findHangingPiece(fen: string, color: "w" | "b"): { square: Square; piec
   return worst ? { square: worst.square, piece: worst.piece } : null;
 }
 
-/** Detects double attacks/forks created by `toSquare`, including weak undefended pawns like b7/f7 */
 function detectDoubleAttack(fenAfter: string, toSquare: Square, attackerColor: "w" | "b"): string | null {
   const chess = new Chess(fenAfter);
   const opp: "w" | "b" = attackerColor === "w" ? "b" : "w";
@@ -65,16 +67,87 @@ function detectDoubleAttack(fenAfter: string, toSquare: Square, attackerColor: "
       if (!p || p.color !== opp) continue;
       if (!chess.attackers(sq, attackerColor).includes(toSquare)) continue;
 
-      const isWeakPawn = p.type === "p" && (sq === "b7" || sq === "f7" || sq === "b2" || sq === "f2") && chess.attackers(sq, opp).length <= 1;
+      const isWeakPawn =
+        p.type === "p" &&
+        (sq === "b7" || sq === "f7" || sq === "b2" || sq === "f2") &&
+        chess.attackers(sq, opp).length <= 1;
       if (p.type === "k" || PIECE_VALUE[p.type] >= 3 || isWeakPawn) {
         targets.push(p.type === "p" ? sq : `${PIECE_NAME[p.type]} on ${sq}`);
       }
     }
   }
-  if (targets.length >= 2) {
-    return `${targets[0]} and ${targets[1]}`;
+  if (targets.length >= 2) return `${targets[0]} and ${targets[1]}`;
+  return null;
+}
+
+/** Detect pin / skewer along rank/file/diagonal against opponent's king or queen */
+function detectPinOrSkewer(fen: string, attackerColor: "w" | "b"): string | null {
+  const chess = new Chess(fen);
+  const opp: "w" | "b" = attackerColor === "w" ? "b" : "w";
+  const oppKing = chess.findPiece({ type: "k", color: opp })[0];
+  if (!oppKing) return null;
+
+  const files = "abcdefgh";
+  const kf = files.indexOf(oppKing[0]);
+  const kr = Number(oppKing[1]) - 1;
+  const dirs = [
+    [1, 0], [-1, 0], [0, 1], [0, -1],
+    [1, 1], [1, -1], [-1, 1], [-1, -1],
+  ];
+
+  for (const [df, dr] of dirs) {
+    let f = kf + df;
+    let r = kr + dr;
+    let shield: { sq: Square; type: PieceSymbol } | null = null;
+    while (f >= 0 && f < 8 && r >= 0 && r < 8) {
+      const sq = `${files[f]}${r + 1}` as Square;
+      const p = chess.get(sq);
+      if (p) {
+        if (!shield) {
+          if (p.color === opp && p.type !== "p") {
+            shield = { sq, type: p.type };
+          } else {
+            break;
+          }
+        } else {
+          if (p.color === attackerColor) {
+            const isOrtho = df === 0 || dr === 0;
+            const sliderMatches = p.type === "q" || (isOrtho ? p.type === "r" : p.type === "b");
+            if (sliderMatches) {
+              return `pins the ${PIECE_NAME[shield.type]} on ${shield.sq} to the king`;
+            }
+          }
+          break;
+        }
+      }
+      f += df;
+      r += dr;
+    }
   }
   return null;
+}
+
+/** Detect back-rank vulnerability (trapped king behind unmoved pawns facing enemy rook/queen) */
+function detectBackRankWeakness(fen: string, defenderColor: "w" | "b"): boolean {
+  const chess = new Chess(fen);
+  const kingSq = chess.findPiece({ type: "k", color: defenderColor })[0];
+  if (!kingSq) return false;
+  const backRank = defenderColor === "w" ? "1" : "8";
+  if (kingSq[1] !== backRank) return false;
+  const escapeRank = defenderColor === "w" ? "2" : "7";
+  const files = "abcdefgh";
+  const kf = files.indexOf(kingSq[0]);
+  let blockedSquares = 0;
+  for (let df = -1; df <= 1; df++) {
+    const f = kf + df;
+    if (f < 0 || f > 7) {
+      blockedSquares += 1;
+      continue;
+    }
+    const p = chess.get(`${files[f]}${escapeRank}` as Square);
+    if (p && p.color === defenderColor && p.type === "p") blockedSquares += 1;
+  }
+  return blockedSquares >= 3;
 }
 
 function detectOpeningPrincipleIssue(fenBefore: string, moveSan: string, ply: number, color: "w" | "b"): string | null {
@@ -144,7 +217,6 @@ export function generateCoachingNote(args: {
   const sideLabel = color === "w" ? "White" : "Black";
   const moveLabel = `${moveNumber}${color === "b" ? "..." : "."} ${san}`;
 
-  // Checkmate final ply!
   try {
     const chessAfter = new Chess(fenAfter);
     if (chessAfter.isCheckmate()) {
@@ -194,12 +266,15 @@ export function generateCoachingNote(args: {
 
   if (classification === "great") {
     const dbl = detectDoubleAttack(fenAfter, toSq, color);
+    const pin = !dbl ? detectPinOrSkewer(fenAfter, color) : null;
     return {
       headline: `${moveLabel} · Great`,
       explanation: dbl
         ? `A decisive double attack targeting ${dbl}. No other move keeps nearly the same pressure.`
-        : "The only strong continuation here — alternative moves drop significantly in evaluation.",
-      motif: dbl ? "Double Attack" : "Only Good Move",
+        : pin
+          ? `Great find — ${pin} and keeps total control.`
+          : "The only strong continuation here — alternative moves drop significantly in evaluation.",
+      motif: dbl ? "Fork / Double Attack" : pin ? "Pin / Skewer" : "Only Good Move",
       severity: "positive",
       bestMoveSan: bestMoveSan ?? san,
       bestMoveUci: bestMoveUci ?? uci,
@@ -208,12 +283,15 @@ export function generateCoachingNote(args: {
 
   if (classification === "best") {
     const dbl = detectDoubleAttack(fenAfter, toSq, color);
+    const pin = !dbl ? detectPinOrSkewer(fenAfter, color) : null;
     return {
       headline: `${moveLabel} · Best`,
       explanation: dbl
         ? `Top engine choice — simultaneously pressures ${dbl}.`
-        : "Matches Stockfish's top choice for this position.",
-      motif: dbl ? "Double Attack" : "Engine Best",
+        : pin
+          ? `Top engine choice — ${pin}.`
+          : "Matches Stockfish's top choice for this position.",
+      motif: dbl ? "Fork / Double Attack" : pin ? "Pin / Skewer" : "Engine Best",
       severity: "positive",
     };
   }
@@ -230,9 +308,10 @@ export function generateCoachingNote(args: {
   if (classification === "good") {
     return {
       headline: `${moveLabel} · Good`,
-      explanation: bestMoveSan && bestMoveSan !== san
-        ? `A solid move. ${bestMoveSan} is slightly sharper objectively.`
-        : "A solid continuation keeping the position balanced.",
+      explanation:
+        bestMoveSan && bestMoveSan !== san
+          ? `A solid move. ${bestMoveSan} is slightly sharper objectively.`
+          : "A solid continuation keeping the position balanced.",
       motif: "Solid Play",
       severity: "neutral",
       bestMoveSan: bestMoveSan ?? undefined,
@@ -249,7 +328,7 @@ export function generateCoachingNote(args: {
         : isSacrifice
           ? `Poses a tricky tactical sacrifice requiring precise defense, though ${bestMoveSan ?? "the engine line"} is stronger.`
           : `Creates an active practical threat, though ${bestMoveSan ?? "the engine move"} is more accurate.`,
-      motif: dbl ? "Double Attack" : "Practical Threat",
+      motif: dbl ? "Fork / Double Attack" : "Practical Threat",
       severity: "neutral",
       bestMoveSan: bestMoveSan ?? undefined,
       bestMoveUci: bestMoveUci ?? undefined,
@@ -257,8 +336,7 @@ export function generateCoachingNote(args: {
   }
 
   // Inaccuracy, Mistake, Miss, Blunder
-  const severity =
-    classification === "blunder" || classification === "miss" ? "critical" : "warning";
+  const severity = classification === "blunder" || classification === "miss" ? "critical" : "warning";
   const label =
     classification === "blunder"
       ? "Blunder"
@@ -272,7 +350,7 @@ export function generateCoachingNote(args: {
     return {
       headline: `${moveLabel} · ${label}`,
       explanation: `Allows forced mate in ${mateAllowedDistance}. ${bestMoveSan ? `Play ${bestMoveSan} to keep fighting.` : ""}`,
-      motif: `Allows Mate in ${mateAllowedDistance}`,
+      motif: "Allows Forced Mate",
       severity: "critical",
       bestMoveSan: bestMoveSan ?? undefined,
       bestMoveUci: bestMoveUci ?? undefined,
@@ -283,14 +361,14 @@ export function generateCoachingNote(args: {
     return {
       headline: `${moveLabel} · ${label}`,
       explanation: `${sideLabel} missed a forced checkmate starting with ${bestMoveSan ?? "the engine move"}.`,
-      motif: "Missed Mate",
+      motif: "Missed Forced Mate",
       severity: "critical",
       bestMoveSan: bestMoveSan ?? undefined,
       bestMoveUci: bestMoveUci ?? undefined,
     };
   }
 
-  // Detect opponent fork reply
+  // Opponent fork or pin reply
   const replyUci = pvAfter[0]?.pvUci[0];
   if (replyUci && replyUci.length >= 4) {
     try {
@@ -305,7 +383,18 @@ export function generateCoachingNote(args: {
         return {
           headline: `${moveLabel} · ${label}`,
           explanation: `Lets the opponent strike with ${oppMove.san}, targeting ${forkTargets}. ${bestMoveSan ? `${bestMoveSan} avoids this tactic.` : ""}`,
-          motif: "Allows Double Attack",
+          motif: "Fork / Double Attack",
+          severity,
+          bestMoveSan: bestMoveSan ?? undefined,
+          bestMoveUci: bestMoveUci ?? undefined,
+        };
+      }
+      const oppPin = detectPinOrSkewer(sim.fen(), opp);
+      if (oppPin) {
+        return {
+          headline: `${moveLabel} · ${label}`,
+          explanation: `Allows ${oppMove.san}, which ${oppPin}. ${bestMoveSan ? `${bestMoveSan} prevents the pin.` : ""}`,
+          motif: "Pin / Skewer",
           severity,
           bestMoveSan: bestMoveSan ?? undefined,
           bestMoveUci: bestMoveUci ?? undefined,
@@ -316,7 +405,6 @@ export function generateCoachingNote(args: {
     }
   }
 
-  // Hanging piece
   const hanging = findHangingPiece(fenAfter, color);
   if (hanging) {
     return {
@@ -329,14 +417,24 @@ export function generateCoachingNote(args: {
     };
   }
 
-  // Opening principle collapse (e.g. 9... b5 exposing the king!)
+  if (detectBackRankWeakness(fenAfter, color) && (pvAfter[0]?.pvSan.some((s) => s.includes("#") || s.includes("R") || s.includes("Q")))) {
+    return {
+      headline: `${moveLabel} · ${label}`,
+      explanation: `Leaves a back-rank weakness while heavy pieces are active. ${bestMoveSan ? `${bestMoveSan} covers the back rank.` : ""}`,
+      motif: "Back-Rank Weakness",
+      severity,
+      bestMoveSan: bestMoveSan ?? undefined,
+      bestMoveUci: bestMoveUci ?? undefined,
+    };
+  }
+
   if (phase === "opening" || (ply <= 20 && (san.startsWith("b") || san.startsWith("g") || san.startsWith("f")))) {
     const issue = detectOpeningPrincipleIssue(fenBefore, san, ply, color);
     if (issue) {
       return {
         headline: `${moveLabel} · ${label}`,
         explanation: `${issue} ${bestMoveSan ? `${bestMoveSan} is much safer.` : ""}`,
-        motif: "King Safety",
+        motif: "Exposed King",
         severity,
         bestMoveSan: bestMoveSan ?? undefined,
         bestMoveUci: bestMoveUci ?? undefined,
@@ -349,7 +447,7 @@ export function generateCoachingNote(args: {
     return {
       headline: `${moveLabel} · Miss`,
       explanation: `Missed a chance to punish the previous error (~${dropPct}% win-rate drop). ${bestMoveSan ? `${bestMoveSan} was decisive.` : ""}`,
-      motif: "Missed Opportunity",
+      motif: "Missed Punish",
       severity: "critical",
       bestMoveSan: bestMoveSan ?? undefined,
       bestMoveUci: bestMoveUci ?? undefined,
@@ -364,11 +462,231 @@ export function generateCoachingNote(args: {
         : classification === "mistake"
           ? `Loses meaningful ground (-${dropPct}% win chance). ${bestMoveSan ? `Consider ${bestMoveSan} instead.` : ""}`
           : `Slightly imprecise (-${dropPct}% win chance). ${bestMoveSan ? `${bestMoveSan} is cleaner.` : ""}`,
-    motif: phase === "endgame" ? "Endgame Technique" : classification === "blunder" ? "King Safety / Tactics" : "Positional Slip",
+    motif: phase === "endgame" ? "Endgame Pawn/Rook Error" : classification === "blunder" ? "Exposed King" : "Positional Slip",
     severity,
     bestMoveSan: bestMoveSan ?? undefined,
     bestMoveUci: bestMoveUci ?? undefined,
   };
+}
+
+export function getMoodCoachingCopy(
+  move: AnalyzedMove | null,
+  mood: CoachMood,
+  opts?: { isStart?: boolean; openingLabel?: string; gameSummaryLabel?: string; result?: string },
+): { coachName: string; headline: string; explanation: string } {
+  const coachName =
+    mood === "cheerful" ? "Coach Sunny" : mood === "sassy" ? "Coach Cheeky" : "Coach Karpov";
+
+  if (!move || opts?.isStart) {
+    if (mood === "sassy") {
+      return {
+        coachName,
+        headline: "Ready to judge your moves",
+        explanation: opts?.openingLabel
+          ? `Starting position (${opts.openingLabel}). Hit Play or step through—I promise I'll only roast the real blunders.`
+          : "Step through the game or drag a piece for What-If mode. Let's see how spicy this got.",
+      };
+    }
+    if (mood === "critical") {
+      return {
+        coachName,
+        headline: "Initial Evaluation Ready",
+        explanation: opts?.openingLabel
+          ? `${opts.openingLabel}. Inspect every turning point and verify concrete variations.`
+          : "Step through the game chronologically and scrutinize every critical evaluation swing.",
+      };
+    }
+    return {
+      coachName,
+      headline: "Starting Position",
+      explanation: opts?.openingLabel
+        ? `${opts.openingLabel}. Let's explore the key ideas and turning points together!`
+        : opts?.gameSummaryLabel || "Step through with arrow keys or hit Play to review every move!",
+    };
+  }
+
+  const baseHeadline = move.coaching?.headline || `${move.moveNumber}${move.color === "b" ? "..." : "."} ${move.san}`;
+  const baseExpl = move.coaching?.explanation || "";
+  const cls = move.classification;
+  const moveRef = `${move.moveNumber}${move.color === "b" ? "..." : "."} ${move.san}`;
+
+  if (move.coaching?.motif === "Checkmate") {
+    if (mood === "sassy") {
+      return {
+        coachName,
+        headline: baseHeadline,
+        explanation: `Lights out! ${move.san} seals the deal — pack up the pieces and take a bow.`,
+      };
+    }
+    if (mood === "critical") {
+      return {
+        coachName,
+        headline: baseHeadline,
+        explanation: `Game concluded cleanly with ${move.san}. Review the critical blunders that led to this mating net.`,
+      };
+    }
+    return { coachName, headline: baseHeadline, explanation: baseExpl };
+  }
+
+  if (mood === "cheerful") {
+    if (cls === "brilliant") {
+      return {
+        coachName,
+        headline: baseHeadline,
+        explanation: `What a gem! ${baseExpl}`,
+      };
+    }
+    if (cls === "great") {
+      return {
+        coachName,
+        headline: baseHeadline,
+        explanation: `Great eye spotting ${move.san}! ${baseExpl}`,
+      };
+    }
+    if (cls === "blunder" || cls === "miss" || cls === "mistake") {
+      return {
+        coachName,
+        headline: baseHeadline,
+        explanation: `Tough moment on ${moveRef}, but great learning chance: ${baseExpl}`,
+      };
+    }
+    return { coachName, headline: baseHeadline, explanation: baseExpl };
+  }
+
+  if (mood === "sassy") {
+    if (cls === "brilliant") {
+      return {
+        coachName,
+        headline: `${moveRef} · Filthy!!`,
+        explanation: `Okay, calm down Morphy! That ${move.san} sacrifice was outrageous. ${baseExpl}`,
+      };
+    }
+    if (cls === "great") {
+      return {
+        coachName,
+        headline: `${moveRef} · Laser precision!`,
+        explanation: `Only move on the board and you actually found it. ${baseExpl}`,
+      };
+    }
+    if (cls === "tricky") {
+      return {
+        coachName,
+        headline: `${moveRef} · Spicy trap`,
+        explanation: `Not Stockfish's favorite, sure, but definitely chaotic enough to make your opponent sweat. ${move.bestMoveSan ? `(${move.bestMoveSan} was cleaner.)` : ""}`,
+      };
+    }
+    if (cls === "blunder") {
+      return {
+        coachName,
+        headline: `${moveRef} · Ouch!!`,
+        explanation:
+          move.coaching?.motif === "Hanging Piece"
+            ? `Bold strategy—leaving a piece completely undefended to assert dominance? ${baseExpl}`
+            : move.coaching?.motif === "Allows Forced Mate"
+              ? `Uh oh—you just rolled out the red carpet for checkmate! ${baseExpl}`
+              : `Oof, ${move.san} just threw the evaluation off a cliff. ${baseExpl}`,
+      };
+    }
+    if (cls === "miss") {
+      return {
+        coachName,
+        headline: `${moveRef} · Left on the table`,
+        explanation: `Your opponent handed you a gift and you politely declined it. ${baseExpl}`,
+      };
+    }
+    if (cls === "mistake" || cls === "inaccuracy") {
+      return {
+        coachName,
+        headline: baseHeadline,
+        explanation: `Close, but ${move.bestMoveSan ? `${move.bestMoveSan} had way more bite` : "a bit loose"}. ${baseExpl}`,
+      };
+    }
+    return { coachName, headline: baseHeadline, explanation: baseExpl };
+  }
+
+  // mood === "critical" (Coach Karpov)
+  if (cls === "brilliant" || cls === "great") {
+    return {
+      coachName,
+      headline: baseHeadline,
+      explanation: `Concrete calculation rewarded. ${baseExpl}`,
+    };
+  }
+  if (cls === "blunder" || cls === "miss" || cls === "mistake") {
+    return {
+      coachName,
+      headline: baseHeadline,
+      explanation: `Unacceptable imprecision: ${baseExpl} Calculate forcing replies first.`,
+    };
+  }
+  return { coachName, headline: baseHeadline, explanation: baseExpl };
+}
+
+export interface KeyMomentItem {
+  ply: number;
+  label: string;
+  classification: MoveClassification;
+  isCheckmate: boolean;
+}
+
+export function extractKeyMoments(analyzedMoves: Map<number, AnalyzedMove>): KeyMomentItem[] {
+  const out: KeyMomentItem[] = [];
+  const ordered = Array.from(analyzedMoves.values()).sort((a, b) => a.ply - b.ply);
+  for (const m of ordered) {
+    const isCheckmate = m.coaching?.motif === "Checkmate";
+    const isNotable =
+      isCheckmate ||
+      m.classification === "brilliant" ||
+      m.classification === "great" ||
+      m.classification === "blunder" ||
+      m.classification === "miss" ||
+      m.classification === "mistake";
+    if (!isNotable) continue;
+    out.push({
+      ply: m.ply,
+      label: `${m.moveNumber}${m.color === "b" ? "..." : "."}${m.san}`,
+      classification: m.classification,
+      isCheckmate,
+    });
+  }
+  return out;
+}
+
+export function buildGameStory(
+  game: ParsedGame,
+  analyzedMoves: Map<number, AnalyzedMove>,
+  summary: GameReviewSummary | null,
+): string | null {
+  if (!summary || analyzedMoves.size === 0) return null;
+  const ordered = Array.from(analyzedMoves.values()).sort((a, b) => a.ply - b.ply);
+  const firstCritical = ordered.find(
+    (m) => m.classification === "blunder" || m.classification === "miss" || m.classification === "brilliant",
+  );
+  const brilliant = ordered.find((m) => m.classification === "brilliant");
+  const biggestError = [...ordered]
+    .filter((m) => m.classification === "blunder" || m.classification === "miss" || m.classification === "mistake")
+    .sort((a, b) => b.epLoss - a.epLoss)[0];
+
+  if (brilliant && biggestError) {
+    const moverName = biggestError.color === "w" ? game.white : game.black;
+    const errRef = `${biggestError.moveNumber}.${biggestError.color === "b" ? ".." : ""} ${biggestError.san}`;
+    const brilRef = `${brilliant.moveNumber}.${brilliant.color === "b" ? ".." : ""} ${brilliant.san}!!`;
+    if (biggestError.ply < brilliant.ply) {
+      return `Turning point on Move ${biggestError.moveNumber}: ${moverName}'s ${errRef} (${biggestError.coaching?.motif.toLowerCase() ?? "slip"}) opened the door for ${brilRef}.`;
+    }
+    return `Highlight on Move ${brilliant.moveNumber}: ${brilRef} seized the initiative before ${moverName}'s decisive error on Move ${biggestError.moveNumber} (${biggestError.san}).`;
+  }
+  if (brilliant) {
+    return `Highlight on Move ${brilliant.moveNumber}: ${brilliant.san}!! unleashed a sound sacrifice to seize control.`;
+  }
+  if (biggestError) {
+    const moverName = biggestError.color === "w" ? game.white : game.black;
+    return `Decisive swing on Move ${biggestError.moveNumber}: ${moverName}'s ${biggestError.san} (${biggestError.coaching?.motif.toLowerCase() ?? "tactical error"})${biggestError.bestMoveSan ? ` missed ${biggestError.bestMoveSan}` : ""}.`;
+  }
+  if (firstCritical) {
+    return `Key moment on Move ${firstCritical.moveNumber}: ${firstCritical.san} shifted the balance.`;
+  }
+  return `Clean, disciplined battle — White played at ${summary.whiteAccuracy.toFixed(1)}% accuracy vs Black's ${summary.blackAccuracy.toFixed(1)}%.`;
 }
 
 export function buildImprovementReport(

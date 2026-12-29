@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   BookOpen,
   Library,
+  Zap,
 } from "lucide-react";
 import type { EngineLine, PositionEvaluation } from "@/lib/engine/types";
 import {
@@ -31,15 +32,16 @@ import type { SavedGameRecord } from "@/lib/storage/gameLibrary";
 import { ClassificationBadge } from "@/components/ClassificationBadge";
 import { AdvantageGraph } from "@/components/AdvantageGraph";
 import { LibraryPanel } from "@/components/LibraryPanel";
+import { SlidingTabBar } from "@/components/MicroInteractions";
 import { formatEvalScore, evalToWinPercent, sideWinPercent } from "@/lib/analysis/winProbability";
 import { accuracyToStatusColor } from "@/lib/analysis/accuracy";
-import { SlidingTabBar } from "@/components/MicroInteractions";
+import { buildGameStory, extractKeyMoments } from "@/lib/analysis/coaching";
 
 export interface WhatIfState {
   active: boolean;
   anchorPly: number;
   moves: Array<{ san: string; uci: string; fenAfter: string; from: string; to: string }>;
-  currentIndex: number; // -1 = anchor, 0..len-1
+  currentIndex: number;
   liveEval: PositionEvaluation | null;
   liveEvaluating: boolean;
   playedMoveComparison: {
@@ -63,7 +65,7 @@ interface ReviewPanelProps {
   summary: GameReviewSummary | null;
   opening: { eco: string; name: string } | null;
   isAnalyzing: boolean;
-  analysisProgress: { done: number; total: number } | null;
+  analysisProgress: { done: number; total: number; pass?: 1 | 2 } | null;
   activeTab: "review" | "moves" | "engine" | "library";
   onChangeTab: (tab: "review" | "moves" | "engine" | "library") => void;
   whatIf: WhatIfState;
@@ -126,7 +128,9 @@ export function ReviewPanel({
     ? CLASSIFICATION_ORDER
     : CLASSIFICATION_ORDER.filter((c) => CLASSIFICATION_META[c].primary || c === "tricky");
 
-  // Group main game moves into pairs (1. e4 e5)
+  const keyMoments = extractKeyMoments(analyzedMoves);
+  const gameStory = buildGameStory(game, analyzedMoves, summary);
+
   const movePairs: Array<{ num: number; w?: typeof game.moves[number]; b?: typeof game.moves[number] }> = [];
   for (let i = 0; i < game.moves.length; i += 2) {
     movePairs.push({
@@ -140,7 +144,7 @@ export function ReviewPanel({
     <div className="glass-panel rounded-2xl flex flex-col h-full min-h-[480px] lg:min-h-0 overflow-hidden">
       {/* What-If Active Banner */}
       {whatIf.active && (
-        <div className="px-4 py-2.5 bg-violet-50/95 border-b border-violet-200 flex items-center justify-between gap-2">
+        <div className="px-4 py-2 bg-violet-50/95 border-b border-violet-200 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 text-xs text-violet-900 min-w-0">
             <GitBranch size={14} className="text-violet-600 shrink-0" />
             <span className="font-semibold truncate">
@@ -158,7 +162,7 @@ export function ReviewPanel({
         </div>
       )}
 
-      {/* Sticky SlidingTabBar (fileOK Tab Pill Glide) */}
+      {/* Sticky SlidingTabBar */}
       <div className="shrink-0 px-3 pt-2.5 pb-2 border-b border-slate-200/70">
         <SlidingTabBar
           activeTab={activeTab}
@@ -181,76 +185,11 @@ export function ReviewPanel({
         />
       </div>
 
-      {/* Tab Content (scrolls internally beneath sticky tabs) */}
+      {/* Tab Content */}
       <div key={activeTab} className="animate-tab-fade flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
-        {/* ==================== TAB 1: REVIEW & COACHING ==================== */}
+        {/* ==================== TAB 1: REVIEW & METRICS ==================== */}
         {activeTab === "review" && (
           <>
-            {/* Persistent Fixed-Height Move Coach Card (ZERO layout jump on every ply!) */}
-            {(() => {
-              const isStart = currentPly === 0 && !whatIf.active;
-              const isFinalCheckmate =
-                !whatIf.active &&
-                activeMove?.coaching?.motif === "Checkmate";
-              const note = activeMove?.coaching;
-              const cardBg = isStart
-                ? "bg-slate-50/90 border-slate-200/80"
-                : activeMove
-                  ? `${CLASSIFICATION_META[activeMove.classification].bgClass} ${CLASSIFICATION_META[activeMove.classification].borderClass}`
-                  : "bg-slate-50/90 border-slate-200/80";
-
-              return (
-                <div
-                  key={`${currentPly}-${activeMove?.classification ?? "start"}`}
-                  className={`animate-rubber-band rounded-2xl border p-3 min-h-[96px] flex flex-col justify-between transition-colors ${cardBg}`}
-                >
-                  <div className="flex items-start gap-2.5">
-                    {activeMove ? (
-                      <ClassificationBadge
-                        classification={activeMove.classification}
-                        size="md"
-                        className="mt-0.5"
-                      />
-                    ) : (
-                      <span className="inline-flex items-center justify-center rounded-full w-6 h-6 bg-slate-900 text-white text-[11px] font-bold shrink-0 mt-0.5">
-                        ♞
-                      </span>
-                    )}
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="text-xs font-bold text-slate-900 truncate">
-                          {isStart
-                            ? "Starting Position"
-                            : note?.headline ||
-                              `${activeMove?.moveNumber}${activeMove?.color === "b" ? "..." : "."} ${activeMove?.san}`}
-                        </div>
-                        {isFinalCheckmate && (
-                          <span className="rounded-full bg-slate-900 text-white px-2 py-0.5 text-[10px] font-bold shrink-0">
-                            {game.result !== "*" ? game.result : "1-0"} · Checkmate
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[10px] font-medium text-slate-500">
-                        {isStart
-                          ? opening
-                            ? `${opening.eco} · ${opening.name}`
-                            : `${game.white} vs ${game.black} · ${game.moves.length} plies`
-                          : activeMove
-                            ? `${note?.motif || "Move Analysis"} · Accuracy ${activeMove.accuracy.toFixed(0)}%`
-                            : "Run analysis to classify moves"}
-                      </div>
-                    </div>
-                  </div>
-                  <p className="text-xs text-slate-700 leading-snug line-clamp-2 mt-1.5">
-                    {isStart
-                      ? "Use arrow keys or Play to step through the game. Toggle Show Best Move in the playback bar to inspect missed moves."
-                      : note?.explanation ||
-                        "Click Analyze to evaluate this position with Stockfish 19."}
-                  </p>
-                </div>
-              );
-            })()}
-
             {/* Progressive Analysis Banner */}
             {isAnalyzing && analysisProgress && (
               <div className="relative overflow-hidden rounded-xl bg-blue-50/90 border border-blue-200 px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-blue-800">
@@ -258,7 +197,9 @@ export function ReviewPanel({
                 <span className="relative z-10 flex items-center gap-2">
                   <Activity size={13} className="animate-pulse text-blue-600" />
                   <span className="font-medium tabular-nums">
-                    Streaming Stockfish… {analysisProgress.done}/{analysisProgress.total}
+                    {analysisProgress.pass === 2
+                      ? `Pass 2 Deepening critical moves…`
+                      : `Streaming Stockfish… ${analysisProgress.done}/${analysisProgress.total}`}
                   </span>
                 </span>
                 <span className="relative z-10 font-mono text-[11px] font-semibold">
@@ -267,12 +208,63 @@ export function ReviewPanel({
               </div>
             )}
 
-            {/* Opening Pill (compact, sits cleanly under fixed-height Coach Card) */}
-            {opening && (
+            {/* Game Story Card + Opening Pill */}
+            {gameStory && (
+              <div className="rounded-2xl bg-gradient-to-br from-white/90 to-slate-50/90 border border-slate-200/80 p-3 space-y-1.5 shadow-2xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-teal-700">
+                    <Zap size={11} />
+                    <span>Game Story</span>
+                  </span>
+                  {opening && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-800 bg-amber-50 border border-amber-200/80 rounded-full px-2 py-0.5 truncate max-w-[230px]">
+                      <BookOpen size={10} />
+                      <span className="font-mono font-bold">{opening.eco}</span>
+                      <span className="truncate">{opening.name}</span>
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs font-medium text-slate-800 leading-snug">{gameStory}</p>
+              </div>
+            )}
+
+            {!gameStory && opening && (
               <div className="rounded-xl bg-amber-50/75 border border-amber-200/80 px-3 py-1.5 flex items-center gap-2 text-[11px] text-amber-900">
                 <BookOpen size={13} className="text-amber-700 shrink-0" />
                 <span className="font-mono font-bold text-amber-800">{opening.eco}</span>
                 <span className="truncate font-medium">{opening.name}</span>
+              </div>
+            )}
+
+            {/* Key Moments Jump Strip */}
+            {keyMoments.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-0.5">
+                  Key Moments
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+                  {keyMoments.map((km) => {
+                    const isCur = km.ply === currentPly && !whatIf.active;
+                    const meta = CLASSIFICATION_META[km.classification];
+                    return (
+                      <button
+                        key={km.ply}
+                        type="button"
+                        onClick={() => onSelectPly(km.ply)}
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-mono font-semibold border shrink-0 transition active:scale-95 ${
+                          isCur
+                            ? "bg-slate-900 text-white border-slate-900 shadow-xs"
+                            : `${meta.bgClass} ${meta.textClass} ${meta.borderClass} hover:brightness-95`
+                        }`}
+                      >
+                        <span className="font-bold">
+                          {km.isCheckmate ? "#" : meta.symbol}
+                        </span>
+                        <span>{km.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
@@ -325,13 +317,11 @@ export function ReviewPanel({
                       >
                         <div className="flex items-center gap-2 min-w-[110px]">
                           <span className="font-semibold text-slate-800">{p.label}</span>
-                          {!p.present && (
-                            <span className="text-[10px] text-slate-400">N/A</span>
-                          )}
+                          {!p.present && <span className="text-[10px] text-slate-400">N/A</span>}
                         </div>
                         {p.present ? (
                           <div className="flex items-center gap-4">
-                            <div className="flex items-center gap-1.5 w-24 justify-end">
+                            <div className="flex items-center gap-1.5 w-20 justify-end">
                               <span
                                 className={`w-2 h-2 rounded-full shrink-0 ${
                                   accuracyToStatusColor(p.whiteAccuracy) === "green"
@@ -345,7 +335,7 @@ export function ReviewPanel({
                                 {p.whiteAccuracy !== null ? `${p.whiteAccuracy.toFixed(0)}%` : "—"}
                               </span>
                             </div>
-                            <div className="flex items-center gap-1.5 w-24 justify-end">
+                            <div className="flex items-center gap-1.5 w-20 justify-end">
                               <span
                                 className={`w-2 h-2 rounded-full shrink-0 ${
                                   accuracyToStatusColor(p.blackAccuracy) === "green"
@@ -476,11 +466,11 @@ export function ReviewPanel({
               <div className="rounded-2xl border border-dashed border-slate-300 bg-white/50 p-6 text-center space-y-2">
                 <Sparkles size={22} className="mx-auto text-teal-600" />
                 <div className="text-sm font-semibold text-slate-800">
-                  Ready for Stockfish Review
+                  Ready for Adaptive 2-Pass Review
                 </div>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  Analyze this game to unlock all 11 Classification V2 badges, Win%-based accuracy,
-                  phase ratings, and your top 3 improvement takeaways.
+                  Analyze this game to unlock all 11 Classification V2 badges, Coach moods &amp; voice
+                  dictation, Brilliant sparkles, Blunder Lab drills, and top-3 takeaways.
                 </p>
               </div>
             )}
@@ -490,7 +480,6 @@ export function ReviewPanel({
         {/* ==================== TAB 2: MOVES & ADVANTAGE GRAPH ==================== */}
         {activeTab === "moves" && (
           <div className="flex flex-col h-full gap-3">
-            {/* Scrollable Move Table */}
             <div className="flex-1 overflow-y-auto rounded-xl border border-slate-200/80 bg-white/80 p-2 min-h-[240px]">
               <div className="space-y-0.5">
                 {movePairs.map((pair) => {
@@ -563,7 +552,6 @@ export function ReviewPanel({
                         )}
                       </div>
 
-                      {/* Sub-variation pills anchored after this move pair */}
                       {whatIf.active &&
                         whatIf.moves.length > 0 &&
                         (whatIf.anchorPly === pair.w?.ply || whatIf.anchorPly === pair.b?.ply) && (
@@ -591,7 +579,6 @@ export function ReviewPanel({
               </div>
             </div>
 
-            {/* Interactive Advantage Graph pinned underneath */}
             <AdvantageGraph
               totalPlies={game.moves.length}
               evalMap={evalMap}
@@ -605,7 +592,6 @@ export function ReviewPanel({
         {/* ==================== TAB 3: LIVE ENGINE / WHAT-IF COACH ==================== */}
         {activeTab === "engine" && (
           <div className="space-y-3.5">
-            {/* Impact Comparison Card during What-If */}
             {whatIf.active && whatIf.playedMoveComparison && (
               <div className="rounded-2xl border border-violet-200 bg-violet-50/85 p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -651,7 +637,6 @@ export function ReviewPanel({
               </div>
             )}
 
-            {/* What-If breadcrumb trail */}
             {whatIf.active && whatIf.moves.length > 0 && (
               <div className="rounded-xl bg-white/80 border border-slate-200 p-2.5 flex items-center flex-wrap gap-1.5 text-xs">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-violet-600 mr-1">
@@ -674,12 +659,18 @@ export function ReviewPanel({
               </div>
             )}
 
-            {/* Live MultiPV = 3 Lines */}
             <div className="rounded-2xl bg-white/85 border border-slate-200/80 p-3.5 space-y-2.5">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                  <Cpu size={13} className={liveEvaluating || whatIf.liveEvaluating ? "text-blue-600 animate-pulse" : "text-slate-500"} />
-                  <span>Top Engine Lines (MultiPV 3)</span>
+                  <Cpu
+                    size={13}
+                    className={
+                      liveEvaluating || whatIf.liveEvaluating
+                        ? "text-blue-600 animate-pulse"
+                        : "text-slate-500"
+                    }
+                  />
+                  <span>Top Engine Lines (MultiPV {displayedEval?.multiPV ?? 3})</span>
                 </span>
                 <span className="font-mono text-[11px] text-slate-500">
                   {displayedEval ? `Depth ${displayedEval.depth}` : "Idle"}
@@ -742,7 +733,7 @@ export function ReviewPanel({
 
             <div className="rounded-xl bg-slate-100/70 border border-slate-200/70 px-3 py-2 text-[11px] text-slate-600 leading-relaxed">
               <strong>Tip:</strong> Drag any legal piece on the board to branch without overwriting
-              the PGN. Green arrow = Stockfish&apos;s best move; violet arrow = your What-If move.
+              the PGN. Green arrow = missed best move; violet arrow = your What-If move.
             </div>
           </div>
         )}

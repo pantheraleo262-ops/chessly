@@ -55,8 +55,8 @@ export interface EngineStatus {
 
 export type AnalyzeGameEvent =
   | { type: "start"; totalPositions: number; depth: number; threads: number; hashMb: number; version: string }
-  | { type: "position"; index: number; total: number; evaluation: PositionEvaluation }
-  | { type: "progress"; index: number; total: number; ply: number; currentDepth: number; targetDepth: number }
+  | { type: "position"; index: number; total: number; evaluation: PositionEvaluation; pass?: 1 | 2 }
+  | { type: "progress"; index: number; total: number; ply: number; currentDepth: number; targetDepth: number; pass?: 1 | 2 }
   | { type: "complete"; elapsedMs: number; totalPositions: number }
   | { type: "cancelled" }
   | { type: "error"; message: string };
