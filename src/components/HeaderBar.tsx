@@ -223,51 +223,62 @@ export function HeaderBar({
                   </div>
                 </div>
 
-                {/* Thermal-safe Thread Slider */}
-                <div className="space-y-1">
-                  <div className="flex justify-between font-medium text-slate-700">
-                    <span>CPU Threads (Thermal Cap)</span>
-                    <span className="font-mono text-slate-900">{settings.threads} / 4</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={engineStatus?.maxRecommendedThreads || 4}
-                    step={1}
-                    value={settings.threads}
-                    onChange={(e) => onChangeSettings({ threads: Number(e.target.value) })}
-                    className="w-full accent-slate-900 cursor-pointer"
-                  />
-                  <div className="flex justify-between text-[10px] text-slate-400">
-                    <span>1 (coolest)</span>
-                    <span>Default: 2T</span>
-                    <span>{engineStatus?.maxRecommendedThreads || 4} (max)</span>
-                  </div>
-                </div>
+                {/* Thermal-safe Thread Slider & Hash (native mode only) */}
+                {isNative ? (
+                  <>
+                    <div className="space-y-1">
+                      <div className="flex justify-between font-medium text-slate-700">
+                        <span>CPU Threads (Thermal Cap)</span>
+                        <span className="font-mono text-slate-900">
+                          {settings.threads} / {engineStatus?.maxRecommendedThreads || 4}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={1}
+                        max={engineStatus?.maxRecommendedThreads || 4}
+                        step={1}
+                        value={Math.min(settings.threads, engineStatus?.maxRecommendedThreads || 4)}
+                        onChange={(e) => onChangeSettings({ threads: Number(e.target.value) })}
+                        className="w-full accent-slate-900 cursor-pointer"
+                      />
+                      <div className="flex justify-between text-[10px] text-slate-400">
+                        <span>1 (coolest)</span>
+                        <span>Default: 2T</span>
+                        <span>{engineStatus?.maxRecommendedThreads || 4} (max)</span>
+                      </div>
+                    </div>
 
-                {/* Hash Memory */}
-                <div className="space-y-1">
-                  <div className="flex justify-between font-medium text-slate-700">
-                    <span>Hash Table</span>
-                    <span className="font-mono text-slate-900">{settings.hashMb} MB</span>
+                    <div className="space-y-1">
+                      <div className="flex justify-between font-medium text-slate-700">
+                        <span>Hash Table</span>
+                        <span className="font-mono text-slate-900">{settings.hashMb} MB</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {[64, 128, 256].map((h) => (
+                          <button
+                            key={h}
+                            type="button"
+                            onClick={() => onChangeSettings({ hashMb: h })}
+                            className={`rounded-lg py-1 font-mono text-[11px] border transition ${
+                              settings.hashMb === h
+                                ? "bg-slate-900 text-white border-slate-900"
+                                : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                            }`}
+                          >
+                            {h} MB
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-xl bg-teal-50/80 border border-teal-200/80 px-3 py-2 text-[11px] text-teal-800 leading-snug">
+                    Running <strong>Stockfish 19 Lite</strong> in your browser (single-threaded
+                    WebAssembly, cached offline). Run <code className="font-mono">launch-chessley.bat</code>{" "}
+                    locally on Windows for multi-threaded native speed.
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {[64, 128, 256].map((h) => (
-                      <button
-                        key={h}
-                        type="button"
-                        onClick={() => onChangeSettings({ hashMb: h })}
-                        className={`rounded-lg py-1 font-mono text-[11px] border transition ${
-                          settings.hashMb === h
-                            ? "bg-slate-900 text-white border-slate-900"
-                            : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                        }`}
-                      >
-                        {h} MB
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                )}
 
                 <div className="pt-1 border-t border-slate-200/80 flex items-center gap-2">
                   <button
