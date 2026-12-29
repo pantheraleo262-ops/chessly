@@ -1,8 +1,14 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { Cpu, Upload, ChevronDown, Square, CheckCircle2, RefreshCw, Sparkles, DownloadCloud, WifiOff } from "lucide-react";
+import { Cpu, Upload, ChevronDown, Square, RefreshCw, Sparkles, DownloadCloud, WifiOff } from "lucide-react";
 import type { EngineSettings, EngineStatus } from "@/lib/engine/types";
+import {
+  BlurIconSwap,
+  DrawCheckIcon,
+  LetterRoll,
+  MagneticButton,
+} from "@/components/MicroInteractions";
 
 interface HeaderBarProps {
   engineStatus: EngineStatus | null;
@@ -113,14 +119,14 @@ export function HeaderBar({
           )}
 
           {!isAnalyzing && loadedFromCache && (
-            <div className="flex items-center gap-1.5 rounded-full bg-emerald-50/90 border border-emerald-200 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
-              <CheckCircle2 size={12} />
+            <div className="animate-badge-pop flex items-center gap-1.5 rounded-full bg-emerald-50/90 border border-emerald-200 px-2.5 py-1 text-[11px] font-medium text-emerald-700">
+              <DrawCheckIcon className="w-3 h-3" />
               <span>From Library (D{loadedAnalysisDepth ?? settings.reviewDepth})</span>
             </div>
           )}
 
           {!isOnline && (
-            <div className="flex items-center gap-1.5 rounded-full bg-amber-50/90 border border-amber-200 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
+            <div className="animate-badge-pop flex items-center gap-1.5 rounded-full bg-amber-50/90 border border-amber-200 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
               <WifiOff size={12} />
               <span>Offline Mode</span>
             </div>
@@ -133,7 +139,7 @@ export function HeaderBar({
             <button
               type="button"
               onClick={onInstallPwa}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1.5 text-xs font-semibold shadow-xs transition"
+              className="animate-badge-pop hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1.5 text-xs font-semibold shadow-xs transition active:scale-95"
               title="Install Chessley as an offline desktop/web app"
             >
               <DownloadCloud size={14} />
@@ -166,7 +172,7 @@ export function HeaderBar({
             </button>
 
             {popoverOpen && (
-              <div className="absolute right-0 mt-2 w-80 glass-panel-strong rounded-2xl p-4 z-50 text-xs space-y-3.5">
+              <div className="animate-origin-pop absolute right-0 mt-2 w-80 glass-panel-strong rounded-2xl p-4 z-50 text-xs space-y-3.5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="font-semibold text-slate-900 flex items-center gap-1.5">
@@ -304,26 +310,27 @@ export function HeaderBar({
               type="button"
               onClick={onAnalyzeCurrent}
               disabled={isAnalyzing}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-300/80 bg-white/80 hover:bg-white text-slate-800 px-3 py-1.5 text-xs font-medium transition disabled:opacity-50"
+              className="btn-square-fill hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-300/80 bg-white/80 hover:bg-white text-slate-800 px-3 py-1.5 text-xs font-medium transition active:scale-95 disabled:opacity-50"
               title="Run or re-run Stockfish Game Review"
             >
-              {isAnalyzing ? (
-                <RefreshCw size={13} className="animate-spin text-blue-600" />
-              ) : (
-                <Sparkles size={13} className="text-teal-600" />
-              )}
+              <BlurIconSwap
+                swapped={isAnalyzing}
+                iconA={<Sparkles size={13} className="text-teal-600" />}
+                iconB={<RefreshCw size={13} className="animate-spin text-blue-600" />}
+              />
               <span>{isAnalyzing ? "Reviewing..." : "Re-Analyze"}</span>
             </button>
           )}
 
-          <button
+          <MagneticButton
             type="button"
+            strength={4}
             onClick={onOpenImport}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-1.5 text-xs font-semibold shadow-sm active:scale-95 transition"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-1.5 text-xs font-semibold shadow-sm"
           >
             <Upload size={14} />
-            <span>Import Game</span>
-          </button>
+            <LetterRoll text="Import Game" />
+          </MagneticButton>
         </div>
       </div>
     </header>

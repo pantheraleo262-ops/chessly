@@ -304,7 +304,10 @@ export function ChessBoard({
 
                 {/* Corner classification badge */}
                 {hasBadge && badge && (
-                  <div className="absolute -top-0.5 -right-0.5 z-20 pointer-events-none scale-95 sm:scale-100">
+                  <div
+                    key={`${sq}-${badge.classification}`}
+                    className="animate-badge-pop absolute -top-0.5 -right-0.5 z-20 pointer-events-none scale-95 sm:scale-100"
+                  >
                     <ClassificationBadge classification={badge.classification} size="sm" />
                   </div>
                 )}
@@ -391,7 +394,7 @@ export function ChessBoard({
           onClick={() => setPendingPromo(null)}
         >
           <div
-            className="absolute flex flex-col bg-white/95 rounded-xl border border-slate-300 shadow-2xl overflow-hidden"
+            className="animate-origin-pop absolute flex flex-col bg-white/95 rounded-xl border border-slate-300 shadow-2xl overflow-hidden"
             style={{
               left: `${promoPosition.col * 12.5}%`,
               width: "12.5%",

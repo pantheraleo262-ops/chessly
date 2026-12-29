@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type { GameSource, SavedGameRecord } from "@/lib/storage/gameLibrary";
 import { exportLibraryJson, triggerDownload } from "@/lib/storage/gameLibrary";
+import { ArrowRelay, DrawCheckIcon } from "@/components/MicroInteractions";
 
 type SortMode = "recent" | "date" | "acc-high" | "acc-low";
 type ResultFilter = "all" | "1-0" | "0-1" | "1/2-1/2";
@@ -193,8 +194,9 @@ export function LibraryPanel({
       </div>
 
       {importMsg && (
-        <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-[11px] font-medium text-emerald-800">
-          {importMsg}
+        <div className="animate-badge-pop rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-[11px] font-medium text-emerald-800 flex items-center gap-1.5">
+          <DrawCheckIcon className="w-3.5 h-3.5" />
+          <span>{importMsg}</span>
         </div>
       )}
 
@@ -303,7 +305,7 @@ export function LibraryPanel({
         </div>
       ) : (
         <div className="space-y-2">
-          {filtered.map((g) => {
+          {filtered.map((g, idx) => {
             const isActive = g.id === activeGameId;
             const isEditing = editingId === g.id;
             const safeName = `${g.headers.white}_vs_${g.headers.black}`.replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -311,7 +313,8 @@ export function LibraryPanel({
             return (
               <div
                 key={g.id}
-                className={`rounded-2xl border p-3 space-y-2 transition ${
+                style={{ animationDelay: `${Math.min(idx, 8) * 35}ms` }}
+                className={`animate-stagger-in card-interactive rounded-2xl border p-3 space-y-2 transition ${
                   isActive
                     ? "bg-blue-50/60 border-blue-300 shadow-xs"
                     : "bg-white/85 border-slate-200/80 hover:bg-white"
@@ -362,7 +365,11 @@ export function LibraryPanel({
                     }`}
                     title={g.starred ? "Unstar" : "Star game"}
                   >
-                    <Star size={14} fill={g.starred ? "currentColor" : "none"} />
+                    <Star
+                      size={14}
+                      fill={g.starred ? "currentColor" : "none"}
+                      className={g.starred ? "animate-liquid-slosh" : ""}
+                    />
                   </button>
                 </div>
 
@@ -426,9 +433,10 @@ export function LibraryPanel({
                     <button
                       type="button"
                       onClick={() => onOpenGame(g)}
-                      className="ml-1 rounded-lg bg-slate-900 hover:bg-blue-600 text-white px-2.5 py-1 text-[11px] font-semibold transition"
+                      className="group btn-trace-outline arrow-relay-trigger ml-1 inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-blue-600 text-white px-2.5 py-1 text-[11px] font-semibold transition active:scale-95"
                     >
-                      Open
+                      <span>Open</span>
+                      <ArrowRelay className="w-3 h-3" />
                     </button>
                   </div>
                 </div>

@@ -12,6 +12,7 @@ import {
   Sparkles,
   Lightbulb,
 } from "lucide-react";
+import { BlurIconSwap } from "@/components/MicroInteractions";
 
 interface PlaybackControlsProps {
   currentPly: number;
@@ -45,7 +46,7 @@ export function PlaybackControls({
   onToggleNextHint,
 }: PlaybackControlsProps) {
   const btn =
-    "h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-700 hover:bg-white/90 hover:text-slate-900 active:scale-95 disabled:opacity-35 disabled:pointer-events-none transition";
+    "btn-square-fill h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-700 hover:text-slate-900 active:scale-95 disabled:opacity-35 disabled:pointer-events-none transition";
 
   return (
     <div className="glass-panel rounded-xl px-2 py-1 flex items-center justify-between gap-1.5 h-11">
@@ -62,7 +63,11 @@ export function PlaybackControls({
           onClick={onTogglePlay}
           title={isPlaying ? "Pause (Space)" : "Auto-Play (Space)"}
         >
-          {isPlaying ? <Pause size={14} /> : <Play size={14} />}
+          <BlurIconSwap
+            swapped={isPlaying}
+            iconA={<Play size={14} />}
+            iconB={<Pause size={14} />}
+          />
           <span className="hidden sm:inline">{isPlaying ? "Pause" : "Play"}</span>
         </button>
         <button type="button" className={btn} onClick={onNext} disabled={currentPly >= maxPly} title="Next (Right Arrow)">
@@ -77,7 +82,7 @@ export function PlaybackControls({
         <button
           type="button"
           onClick={onToggleBestArrow}
-          className={`h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-medium border transition ${
+          className={`btn-trace-outline h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-medium border active:scale-95 transition ${
             showBestArrow
               ? "bg-emerald-50 text-emerald-700 border-emerald-200"
               : "bg-white/60 text-slate-600 border-slate-200/80 hover:bg-white"
@@ -90,7 +95,7 @@ export function PlaybackControls({
         <button
           type="button"
           onClick={onToggleNextHint}
-          className={`h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-medium border transition ${
+          className={`btn-trace-outline h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-medium border active:scale-95 transition ${
             showNextHint
               ? "bg-blue-50 text-blue-700 border-blue-200"
               : "bg-white/60 text-slate-500 border-slate-200/80 hover:bg-white"
@@ -103,7 +108,7 @@ export function PlaybackControls({
         <button
           type="button"
           onClick={onFlip}
-          className="h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-medium bg-white/60 text-slate-600 border border-slate-200/80 hover:bg-white hover:text-slate-900 transition"
+          className="btn-square-fill h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-medium bg-white/60 text-slate-600 border border-slate-200/80 hover:bg-white hover:text-slate-900 active:scale-95 transition"
           title="Flip Board (F)"
         >
           <RotateCcw size={12} />

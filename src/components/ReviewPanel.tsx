@@ -33,6 +33,7 @@ import { AdvantageGraph } from "@/components/AdvantageGraph";
 import { LibraryPanel } from "@/components/LibraryPanel";
 import { formatEvalScore, evalToWinPercent, sideWinPercent } from "@/lib/analysis/winProbability";
 import { accuracyToStatusColor } from "@/lib/analysis/accuracy";
+import { SlidingTabBar } from "@/components/MicroInteractions";
 
 export interface WhatIfState {
   active: boolean;
@@ -157,41 +158,31 @@ export function ReviewPanel({
         </div>
       )}
 
-      {/* Tab Bar (sticky above scrolling body) */}
+      {/* Sticky SlidingTabBar (fileOK Tab Pill Glide) */}
       <div className="shrink-0 px-3 pt-2.5 pb-2 border-b border-slate-200/70">
-        <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-200/55">
-          {(
-            [
-              { id: "review", label: "Review", icon: Award },
-              { id: "moves", label: "Moves", icon: List },
-              { id: "engine", label: whatIf.active ? "What-If" : "Engine", icon: Cpu },
-              { id: "library", label: "Library", icon: Library, count: libraryGames.length },
-            ] as Array<{ id: "review" | "moves" | "engine" | "library"; label: string; icon: typeof Award; count?: number }>
-          ).map(({ id, label, icon: Icon, count }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onChangeTab(id)}
-              className={`flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-semibold transition ${
-                activeTab === id
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <Icon size={13} />
-              <span>{label}</span>
-              {typeof count === "number" && count > 0 && (
-                <span className="rounded-full bg-slate-900/10 text-slate-700 px-1.5 text-[9px] font-mono leading-tight">
-                  {count}
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+        <SlidingTabBar
+          activeTab={activeTab}
+          onChange={(id) => onChangeTab(id as "review" | "moves" | "engine" | "library")}
+          tabs={[
+            { id: "review", label: "Review", icon: <Award size={13} /> },
+            { id: "moves", label: "Moves", icon: <List size={13} /> },
+            {
+              id: "engine",
+              label: whatIf.active ? "What-If" : "Engine",
+              icon: <Cpu size={13} />,
+            },
+            {
+              id: "library",
+              label: "Library",
+              icon: <Library size={13} />,
+              badge: libraryGames.length,
+            },
+          ]}
+        />
       </div>
 
       {/* Tab Content (scrolls internally beneath sticky tabs) */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
+      <div key={activeTab} className="animate-tab-fade flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
         {/* ==================== TAB 1: REVIEW & COACHING ==================== */}
         {activeTab === "review" && (
           <>
@@ -210,7 +201,8 @@ export function ReviewPanel({
 
               return (
                 <div
-                  className={`rounded-2xl border p-3 min-h-[96px] flex flex-col justify-between transition-colors ${cardBg}`}
+                  key={`${currentPly}-${activeMove?.classification ?? "start"}`}
+                  className={`animate-rubber-band rounded-2xl border p-3 min-h-[96px] flex flex-col justify-between transition-colors ${cardBg}`}
                 >
                   <div className="flex items-start gap-2.5">
                     {activeMove ? (
@@ -261,14 +253,15 @@ export function ReviewPanel({
 
             {/* Progressive Analysis Banner */}
             {isAnalyzing && analysisProgress && (
-              <div className="rounded-xl bg-blue-50/90 border border-blue-200 px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-blue-800">
-                <span className="flex items-center gap-2">
+              <div className="relative overflow-hidden rounded-xl bg-blue-50/90 border border-blue-200 px-3 py-1.5 flex items-center justify-between gap-2 text-xs text-blue-800">
+                <span aria-hidden="true" className="absolute inset-0 skeleton-handoff pointer-events-none opacity-60" />
+                <span className="relative z-10 flex items-center gap-2">
                   <Activity size={13} className="animate-pulse text-blue-600" />
                   <span className="font-medium tabular-nums">
                     Streaming Stockfish… {analysisProgress.done}/{analysisProgress.total}
                   </span>
                 </span>
-                <span className="font-mono text-[11px] font-semibold">
+                <span className="relative z-10 font-mono text-[11px] font-semibold">
                   {Math.round((analysisProgress.done / Math.max(1, analysisProgress.total)) * 100)}%
                 </span>
               </div>
@@ -322,10 +315,11 @@ export function ReviewPanel({
                     Game Phase Ratings
                   </div>
                   <div className="space-y-1.5">
-                    {summary.phases.map((p) => (
+                    {summary.phases.map((p, idx) => (
                       <div
                         key={p.phase}
-                        className="flex items-center justify-between text-xs py-1 px-2 rounded-lg hover:bg-slate-100/70 transition cursor-pointer"
+                        style={{ animationDelay: `${idx * 45}ms` }}
+                        className="animate-stagger-in card-interactive flex items-center justify-between text-xs py-1 px-2 rounded-lg hover:bg-slate-100/80 transition cursor-pointer"
                         onClick={() => p.present && onSelectPly(p.startPly)}
                         title={p.present ? `Jump to ${p.label} (ply ${p.startPly})` : "Not reached"}
                       >
@@ -444,7 +438,7 @@ export function ReviewPanel({
                     </div>
                   </div>
                   <div className="space-y-2">
-                    {summary.takeaways[reportColor].map((t) => {
+                    {summary.takeaways[reportColor].map((t, idx) => {
                       const icon =
                         t.severity === "urgent" ? (
                           <AlertTriangle size={14} className="text-red-500 shrink-0 mt-0.5" />
@@ -459,7 +453,8 @@ export function ReviewPanel({
                           type="button"
                           onClick={() => t.relatedPly && onSelectPly(t.relatedPly)}
                           disabled={!t.relatedPly}
-                          className="w-full text-left rounded-xl border border-slate-200/70 bg-slate-50/70 hover:bg-white p-2.5 flex items-start gap-2 transition disabled:cursor-default"
+                          style={{ animationDelay: `${idx * 55}ms` }}
+                          className="animate-stagger-in card-interactive w-full text-left rounded-xl border border-slate-200/70 bg-slate-50/70 hover:bg-white p-2.5 flex items-start gap-2 transition disabled:cursor-default"
                         >
                           {icon}
                           <div className="min-w-0 space-y-0.5">

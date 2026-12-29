@@ -28,6 +28,7 @@ import { EvalBar } from "@/components/EvalBar";
 import { PlaybackControls } from "@/components/PlaybackControls";
 import { ImportModal } from "@/components/ImportModal";
 import { ReviewPanel, type WhatIfState } from "@/components/ReviewPanel";
+import { MagneticButton } from "@/components/MicroInteractions";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -1164,14 +1165,15 @@ export function ChessleyWorkspace() {
 
             {evalMap.size === 0 && !isAnalyzing && (
               <div className="pl-10">
-                <button
+                <MagneticButton
                   type="button"
+                  strength={3}
                   onClick={() => runFullAnalysis(game)}
-                  className="w-full rounded-xl bg-gradient-to-r from-teal-600 to-blue-600 hover:from-teal-500 hover:to-blue-500 text-white py-2 text-xs sm:text-sm font-semibold shadow-sm transition active:scale-[0.99]"
+                  className="w-full rounded-xl bg-gradient-to-r from-teal-600 to-blue-600 hover:from-teal-500 hover:to-blue-500 text-white py-2 text-xs sm:text-sm font-semibold shadow-sm"
                 >
                   Analyze {game.white} vs {game.black} (Depth{" "}
                   {useNativeEngine ? settings.reviewDepth : Math.min(settings.reviewDepth, 14)})
-                </button>
+                </MagneticButton>
               </div>
             )}
           </div>
@@ -1219,7 +1221,7 @@ export function ChessleyWorkspace() {
 
       {/* Undo Delete Toast */}
       {undoDeleted && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 glass-panel-strong rounded-xl px-4 py-2.5 flex items-center gap-3 text-xs shadow-lg">
+        <div className="animate-sheet-up fixed bottom-4 left-1/2 -translate-x-1/2 z-50 glass-panel-strong rounded-xl px-4 py-2.5 flex items-center gap-3 text-xs shadow-lg">
           <span className="text-slate-800">
             Deleted <strong>{undoDeleted.headers.white} vs {undoDeleted.headers.black}</strong>
           </span>

@@ -19,6 +19,11 @@ import type { GameSummary, UrlImportResponse } from "@/lib/import/types";
 import type { GameSource } from "@/lib/storage/gameLibrary";
 import { SAMPLE_GAMES } from "@/lib/chess/sampleGames";
 import { parsePgn } from "@/lib/chess/pgn";
+import {
+  ArrowRelay,
+  LiftTiltCard,
+  SlidingTabBar,
+} from "@/components/MicroInteractions";
 
 interface ImportModalProps {
   open: boolean;
@@ -192,7 +197,7 @@ export function ImportModal({ open, isOnline = true, onClose, onSelectGame }: Im
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[88vh] flex flex-col glass-panel-strong rounded-3xl overflow-hidden"
+        className="animate-mask-reveal w-full max-w-2xl max-h-[88vh] flex flex-col glass-panel-strong rounded-3xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -213,35 +218,21 @@ export function ImportModal({ open, isOnline = true, onClose, onSelectGame }: Im
           </button>
         </div>
 
-        {/* Tabs */}
+        {/* Sliding Tabs (fileOK Tab Pill Glide) */}
         <div className="px-6 pt-3 pb-2 border-b border-slate-200/60 bg-white/40">
-          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-200/60">
-            {(
-              [
-                { id: "username", label: "Username Sync", icon: User },
-                { id: "url", label: "Paste Game URL", icon: Link2 },
-                { id: "pgn", label: "PGN / Upload", icon: FileText },
-              ] as const
-            ).map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setTab(id)}
-                className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition ${
-                  tab === id
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <Icon size={14} />
-                <span className="truncate">{label}</span>
-              </button>
-            ))}
-          </div>
+          <SlidingTabBar
+            activeTab={tab}
+            onChange={(id) => setTab(id as TabId)}
+            tabs={[
+              { id: "username", label: "Username Sync", icon: <User size={14} /> },
+              { id: "url", label: "Paste Game URL", icon: <Link2 size={14} /> },
+              { id: "pgn", label: "PGN / Upload", icon: <FileText size={14} /> },
+            ]}
+          />
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+        <div key={tab} className="animate-tab-fade flex-1 overflow-y-auto p-6 space-y-4">
           {/* TAB 1: USERNAME SYNC */}
           {tab === "username" && (
             <div className="space-y-4">
@@ -384,9 +375,10 @@ export function ImportModal({ open, isOnline = true, onClose, onSelectGame }: Im
                             });
                             onClose();
                           }}
-                          className="rounded-lg bg-slate-900 hover:bg-blue-600 text-white px-3 py-1.5 text-xs font-semibold shrink-0 transition"
+                          className="group arrow-relay-trigger inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-blue-600 text-white px-3 py-1.5 text-xs font-semibold shrink-0 transition active:scale-95"
                         >
-                          Analyze
+                          <span>Analyze</span>
+                          <ArrowRelay className="w-3 h-3" />
                         </button>
                       </div>
                     );
@@ -530,19 +522,21 @@ export function ImportModal({ open, isOnline = true, onClose, onSelectGame }: Im
                   <span>Preloaded Sample Games (Offline Instant Test)</span>
                 </div>
                 <div className="grid sm:grid-cols-3 gap-2.5">
-                  {SAMPLE_GAMES.map((sg) => (
-                    <button
-                      key={sg.id}
-                      type="button"
-                      onClick={() => handleAnalyzePgn(sg.pgn)}
-                      className="text-left rounded-xl border border-slate-200 bg-white/85 hover:bg-white hover:border-blue-300 p-3 space-y-1 transition shadow-xs"
-                    >
-                      <span className="inline-block rounded-md bg-teal-50 text-teal-700 border border-teal-200 px-1.5 py-0.5 text-[10px] font-semibold">
-                        {sg.tag}
-                      </span>
-                      <div className="text-xs font-bold text-slate-900 leading-snug">{sg.title}</div>
-                      <div className="text-[11px] text-slate-500 leading-snug">{sg.subtitle}</div>
-                    </button>
+                  {SAMPLE_GAMES.map((sg, idx) => (
+                    <LiftTiltCard key={sg.id}>
+                      <button
+                        type="button"
+                        onClick={() => handleAnalyzePgn(sg.pgn)}
+                        style={{ animationDelay: `${idx * 50}ms` }}
+                        className="animate-stagger-in h-full w-full text-left rounded-xl border border-slate-200 bg-white/85 hover:bg-white hover:border-blue-300 p-3 space-y-1 transition shadow-xs"
+                      >
+                        <span className="inline-block rounded-md bg-teal-50 text-teal-700 border border-teal-200 px-1.5 py-0.5 text-[10px] font-semibold">
+                          {sg.tag}
+                        </span>
+                        <div className="text-xs font-bold text-slate-900 leading-snug">{sg.title}</div>
+                        <div className="text-[11px] text-slate-500 leading-snug">{sg.subtitle}</div>
+                      </button>
+                    </LiftTiltCard>
                   ))}
                 </div>
               </div>
