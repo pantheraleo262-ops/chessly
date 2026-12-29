@@ -1,0 +1,500 @@
+"use client";
+
+import React, { useMemo, useState, useRef } from "react";
+import {
+  Search,
+  Star,
+  Download,
+  Upload,
+  Trash2,
+  FolderOpen,
+  Tag,
+  StickyNote,
+  FileText,
+  Bookmark,
+  X,
+} from "lucide-react";
+import type { GameSource, SavedGameRecord } from "@/lib/storage/gameLibrary";
+import { exportLibraryJson, triggerDownload } from "@/lib/storage/gameLibrary";
+
+type SortMode = "recent" | "date" | "acc-high" | "acc-low";
+type ResultFilter = "all" | "1-0" | "0-1" | "1/2-1/2";
+type SourceFilter = "all" | GameSource;
+type HighlightFilter = "none" | "brilliant" | "blunder";
+
+interface LibraryPanelProps {
+  games: SavedGameRecord[];
+  activeGameId: string | null;
+  onOpenGame: (record: SavedGameRecord) => void;
+  onToggleStar: (id: string) => void;
+  onUpdateNotesTags: (id: string, notes: string, tags: string[]) => void;
+  onDeleteGame: (record: SavedGameRecord) => void;
+  onImportJson: (jsonStr: string) => Promise<number>;
+  onSaveCurrentGame: () => void;
+  currentGameSaved: boolean;
+}
+
+function formatDateLabel(raw: string): string {
+  if (!raw) return "—";
+  const normalized = raw.replace(/\./g, "-");
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return raw;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+export function LibraryPanel({
+  games,
+  activeGameId,
+  onOpenGame,
+  onToggleStar,
+  onUpdateNotesTags,
+  onDeleteGame,
+  onImportJson,
+  onSaveCurrentGame,
+  currentGameSaved,
+}: LibraryPanelProps) {
+  const [search, setSearch] = useState("");
+  const [onlyStarred, setOnlyStarred] = useState(false);
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
+  const [resultFilter, setResultFilter] = useState<ResultFilter>("all");
+  const [highlightFilter, setHighlightFilter] = useState<HighlightFilter>("none");
+  const [sortMode, setSortMode] = useState<SortMode>("recent");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftNotes, setDraftNotes] = useState("");
+  const [draftTags, setDraftTags] = useState("");
+  const [importMsg, setImportMsg] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return games
+      .filter((g) => {
+        if (onlyStarred && !g.starred) return false;
+        if (sourceFilter !== "all" && g.headers.source !== sourceFilter) return false;
+        if (resultFilter !== "all" && g.headers.result !== resultFilter) return false;
+        if (highlightFilter === "brilliant" && g.counts.brilliant === 0) return false;
+        if (highlightFilter === "blunder" && g.counts.blunder === 0) return false;
+        if (q) {
+          const hay = [
+            g.headers.white,
+            g.headers.black,
+            g.headers.opening,
+            g.headers.eco,
+            g.headers.event,
+            g.notes,
+            ...g.tags,
+          ]
+            .join(" ")
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortMode === "recent") return b.lastOpenedAt.localeCompare(a.lastOpenedAt);
+        if (sortMode === "date") return (b.headers.date || "").localeCompare(a.headers.date || "");
+        const avgA = a.analysis ? (a.analysis.whiteAccuracy + a.analysis.blackAccuracy) / 2 : -1;
+        const avgB = b.analysis ? (b.analysis.whiteAccuracy + b.analysis.blackAccuracy) / 2 : -1;
+        return sortMode === "acc-high" ? avgB - avgA : avgA - avgB;
+      });
+  }, [games, search, onlyStarred, sourceFilter, resultFilter, highlightFilter, sortMode]);
+
+  const handleExportAll = async () => {
+    const json = await exportLibraryJson();
+    const stamp = new Date().toISOString().slice(0, 10);
+    triggerDownload(`chessley-library-${stamp}.json`, json, "application/json");
+  };
+
+  const handleImportFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const count = await onImportJson(text);
+      setImportMsg(`Imported ${count} game${count === 1 ? "" : "s"}.`);
+      setTimeout(() => setImportMsg(null), 3500);
+    } catch {
+      setImportMsg("Invalid backup JSON file.");
+      setTimeout(() => setImportMsg(null), 3500);
+    }
+  };
+
+  const startEditing = (g: SavedGameRecord) => {
+    setEditingId(g.id);
+    setDraftNotes(g.notes);
+    setDraftTags(g.tags.join(", "));
+  };
+
+  const saveEditing = (id: string) => {
+    const tags = draftTags
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
+    onUpdateNotesTags(id, draftNotes.trim(), tags);
+    setEditingId(null);
+  };
+
+  const pill = (active: boolean) =>
+    `px-2 py-1 rounded-lg text-[10px] font-semibold border transition shrink-0 ${
+      active
+        ? "bg-slate-900 text-white border-slate-900"
+        : "bg-white/75 text-slate-600 border-slate-200 hover:bg-white hover:text-slate-900"
+    }`;
+
+  return (
+    <div className="space-y-3">
+      {/* Top Actions Bar */}
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="text-xs font-bold text-slate-700">
+          {games.length} Saved Game{games.length === 1 ? "" : "s"}
+          <span className="ml-1.5 font-normal text-slate-400">· Offline IndexedDB</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {!currentGameSaved && (
+            <button
+              type="button"
+              onClick={onSaveCurrentGame}
+              className="inline-flex items-center gap-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1 text-[11px] font-semibold transition"
+              title="Save current game into Library"
+            >
+              <Bookmark size={12} />
+              <span>Save Current</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleExportAll}
+            disabled={games.length === 0}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white/80 hover:bg-white text-slate-700 px-2 py-1 text-[11px] font-medium disabled:opacity-40 transition"
+            title="Export Library JSON backup"
+          >
+            <Download size={12} />
+            <span className="hidden sm:inline">Backup</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white/80 hover:bg-white text-slate-700 px-2 py-1 text-[11px] font-medium transition"
+            title="Import Library JSON backup"
+          >
+            <Upload size={12} />
+            <span className="hidden sm:inline">Restore</span>
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(e) => {
+              handleImportFile(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+        </div>
+      </div>
+
+      {importMsg && (
+        <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-[11px] font-medium text-emerald-800">
+          {importMsg}
+        </div>
+      )}
+
+      {/* Search + Sort */}
+      <div className="flex gap-2">
+        <div className="relative flex-1">
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search player, opening, ECO, tag, note..."
+            className="w-full rounded-xl border border-slate-200 bg-white/90 pl-8 pr-7 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-400"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+            >
+              <X size={12} />
+            </button>
+          )}
+        </div>
+        <select
+          value={sortMode}
+          onChange={(e) => setSortMode(e.target.value as SortMode)}
+          className="rounded-xl border border-slate-200 bg-white/90 px-2 py-1.5 text-[11px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/25"
+          aria-label="Sort library"
+        >
+          <option value="recent">Recent</option>
+          <option value="date">Date Played</option>
+          <option value="acc-high">Highest Acc</option>
+          <option value="acc-low">Lowest Acc</option>
+        </select>
+      </div>
+
+      {/* Filter Pills */}
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <button
+          type="button"
+          onClick={() => setOnlyStarred((s) => !s)}
+          className={`inline-flex items-center gap-1 ${pill(onlyStarred)}`}
+        >
+          <Star size={10} fill={onlyStarred ? "currentColor" : "none"} />
+          <span>Starred</span>
+        </button>
+
+        {(["all", "chesscom", "lichess", "pgn"] as const).map((src) => (
+          <button
+            key={src}
+            type="button"
+            onClick={() => setSourceFilter(src)}
+            className={pill(sourceFilter === src)}
+          >
+            {src === "all"
+              ? "All"
+              : src === "chesscom"
+                ? "Chess.com"
+                : src === "lichess"
+                  ? "Lichess"
+                  : "PGN"}
+          </button>
+        ))}
+
+        <select
+          value={resultFilter}
+          onChange={(e) => setResultFilter(e.target.value as ResultFilter)}
+          className="rounded-lg border border-slate-200 bg-white/75 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600"
+          aria-label="Filter by result"
+        >
+          <option value="all">Result: Any</option>
+          <option value="1-0">1-0</option>
+          <option value="0-1">0-1</option>
+          <option value="1/2-1/2">½-½</option>
+        </select>
+
+        <button
+          type="button"
+          onClick={() => setHighlightFilter((h) => (h === "brilliant" ? "none" : "brilliant"))}
+          className={pill(highlightFilter === "brilliant")}
+        >
+          Has !!
+        </button>
+        <button
+          type="button"
+          onClick={() => setHighlightFilter((h) => (h === "blunder" ? "none" : "blunder"))}
+          className={pill(highlightFilter === "blunder")}
+        >
+          Has ??
+        </button>
+      </div>
+
+      {/* Cards List */}
+      {filtered.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white/50 p-6 text-center space-y-1.5">
+          <FolderOpen size={22} className="mx-auto text-slate-400" />
+          <div className="text-xs font-semibold text-slate-700">
+            {games.length === 0 ? "Your Game Library is empty" : "No games match your filters"}
+          </div>
+          <p className="text-[11px] text-slate-500">
+            {games.length === 0
+              ? "Analyzed games auto-save here for instant offline reopening."
+              : "Try clearing search or filter pills."}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {filtered.map((g) => {
+            const isActive = g.id === activeGameId;
+            const isEditing = editingId === g.id;
+            const safeName = `${g.headers.white}_vs_${g.headers.black}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+
+            return (
+              <div
+                key={g.id}
+                className={`rounded-2xl border p-3 space-y-2 transition ${
+                  isActive
+                    ? "bg-blue-50/60 border-blue-300 shadow-xs"
+                    : "bg-white/85 border-slate-200/80 hover:bg-white"
+                }`}
+              >
+                {/* Header row */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 flex-wrap">
+                      <span className="truncate">
+                        {g.headers.white}
+                        {g.headers.whiteElo ? (
+                          <span className="font-mono font-normal text-slate-500 ml-0.5">
+                            ({g.headers.whiteElo})
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="text-slate-400 font-normal">vs</span>
+                      <span className="truncate">
+                        {g.headers.black}
+                        {g.headers.blackElo ? (
+                          <span className="font-mono font-normal text-slate-500 ml-0.5">
+                            ({g.headers.blackElo})
+                          </span>
+                        ) : null}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[10px] text-slate-500 flex-wrap">
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-600 uppercase">
+                        {g.headers.source}
+                      </span>
+                      <span className="font-mono font-semibold text-slate-700">{g.headers.result}</span>
+                      <span>{formatDateLabel(g.headers.date)}</span>
+                      {g.headers.opening && (
+                        <span className="truncate max-w-[180px]">
+                          {g.headers.eco ? `${g.headers.eco} · ` : ""}
+                          {g.headers.opening}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onToggleStar(g.id)}
+                    className={`p-1 rounded-lg transition ${
+                      g.starred ? "text-amber-500" : "text-slate-300 hover:text-amber-400"
+                    }`}
+                    title={g.starred ? "Unstar" : "Star game"}
+                  >
+                    <Star size={14} fill={g.starred ? "currentColor" : "none"} />
+                  </button>
+                </div>
+
+                {/* Metrics row */}
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {g.analysis ? (
+                      <>
+                        <span className="rounded-md bg-white border border-slate-200 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-800">
+                          W {g.analysis.whiteAccuracy.toFixed(1)}%
+                        </span>
+                        <span className="rounded-md bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                          B {g.analysis.blackAccuracy.toFixed(1)}%
+                        </span>
+                        <span className="rounded-md bg-blue-50 border border-blue-200 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                          D{g.analysis.depth}
+                        </span>
+                        {g.counts.brilliant > 0 && (
+                          <span className="rounded-md bg-teal-600 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                            {g.counts.brilliant}!!
+                          </span>
+                        )}
+                        {g.counts.blunder > 0 && (
+                          <span className="rounded-md bg-red-600 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                            {g.counts.blunder}??
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                        Not analyzed yet
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => (isEditing ? setEditingId(null) : startEditing(g))}
+                      className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+                      title="Notes & Tags"
+                    >
+                      <StickyNote size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => triggerDownload(`${safeName}.pgn`, g.pgn, "application/x-chess-pgn")}
+                      className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
+                      title="Export .pgn"
+                    >
+                      <FileText size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteGame(g)}
+                      className="p-1 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                      title="Delete game"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenGame(g)}
+                      className="ml-1 rounded-lg bg-slate-900 hover:bg-blue-600 text-white px-2.5 py-1 text-[11px] font-semibold transition"
+                    >
+                      Open
+                    </button>
+                  </div>
+                </div>
+
+                {/* Tags & Notes display */}
+                {!isEditing && (g.tags.length > 0 || g.notes) && (
+                  <div className="space-y-1 pt-1 border-t border-slate-200/60">
+                    {g.tags.length > 0 && (
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <Tag size={10} className="text-slate-400" />
+                        {g.tags.map((t) => (
+                          <span
+                            key={t}
+                            className="rounded-full bg-violet-50 border border-violet-200 px-1.5 py-0.5 text-[9px] font-semibold text-violet-700"
+                          >
+                            {t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {g.notes && (
+                      <p className="text-[11px] text-slate-600 italic leading-snug">{g.notes}</p>
+                    )}
+                  </div>
+                )}
+
+                {/* Inline Notes & Tags editor */}
+                {isEditing && (
+                  <div className="space-y-1.5 pt-1.5 border-t border-slate-200/70">
+                    <textarea
+                      value={draftNotes}
+                      onChange={(e) => setDraftNotes(e.target.value)}
+                      rows={2}
+                      placeholder="Add personal takeaway or study note..."
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/25"
+                    />
+                    <input
+                      type="text"
+                      value={draftTags}
+                      onChange={(e) => setDraftTags(e.target.value)}
+                      placeholder="Tags (comma-separated, e.g., endgame, sicilian, tactic)"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/25"
+                    />
+                    <div className="flex justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="rounded-md px-2 py-0.5 text-[10px] font-medium text-slate-500 hover:bg-slate-100"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => saveEditing(g.id)}
+                        className="rounded-md bg-slate-900 text-white px-2.5 py-0.5 text-[10px] font-semibold hover:bg-slate-800"
+                      >
+                        Save Note
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
