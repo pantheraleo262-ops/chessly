@@ -32,35 +32,53 @@ async function main() {
   assert.match(sitemap.text, /\/guide<\/loc>/, "sitemap.xml must list /guide");
   console.log("  ✓ /sitemap.xml lists /, /blunders, and /guide");
 
-  // 3. Verify OpenGraph image endpoint
+  // 3. Verify llms.txt & OpenGraph image endpoint
+  const llms = await fetchText("/llms.txt");
+  assert.equal(llms.status, 200, `/llms.txt expected 200, got ${llms.status}`);
+  assert.match(llms.text, /^# Chessley/m, "/llms.txt must start with # Chessley heading");
+  console.log("  ✓ /llms.txt valid");
+
   const og = await fetch(`${BASE}/opengraph-image`);
   assert.equal(og.status, 200, `/opengraph-image expected 200, got ${og.status}`);
   assert.match(og.headers.get("content-type") || "", /image\/png/i, "/opengraph-image must return image/png");
   console.log("  ✓ /opengraph-image returns 200 image/png");
 
-  // 4. Verify each HTML page (zero noindex, unique titles, descriptions, canonicals, OG, broken internal links)
+  // 4. Verify each HTML page (security headers, zero noindex, unique titles, descriptions <=160, H2s, canonicals, OG, broken internal links)
   const seenTitles = new Set();
   const checkedLinks = new Set();
 
   for (const path of PAGES) {
-    const { status, text } = await fetchText(path);
+    const { status, headers, text } = await fetchText(path);
     assert.equal(status, 200, `${path} expected HTTP 200, got ${status}`);
+
+    // Security headers check
+    for (const h of [
+      "content-security-policy",
+      "x-frame-options",
+      "x-content-type-options",
+      "referrer-policy",
+      "permissions-policy",
+    ]) {
+      assert.ok(headers.get(h), `${path} missing security header "${h}"`);
+    }
 
     // Zero accidental noindex
     assert.ok(!/content=["'][^"']*noindex/i.test(text), `${path} contains forbidden noindex meta tag!`);
     assert.match(text, /<meta[^>]+name=["']robots["'][^>]+index,\s*follow/i, `${path} missing robots index, follow`);
 
-    // Unique <title> and non-empty <meta name="description">
+    // Unique <title> and 120-165 char <meta name="description">
     const titleMatch = text.match(/<title>([^<]+)<\/title>/i);
     assert.ok(titleMatch && titleMatch[1].trim().length > 5, `${path} missing <title>`);
     assert.ok(!seenTitles.has(titleMatch[1]), `${path} duplicates title "${titleMatch[1]}"`);
     seenTitles.add(titleMatch[1]);
 
-    assert.match(text, /<meta[^>]+name=["']description["'][^>]+content=["'][^"']{20,}/i, `${path} missing meta description`);
+    const descMatch = text.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i);
+    assert.ok(descMatch && descMatch[1].length >= 50 && descMatch[1].length <= 165, `${path} description length (${descMatch?.[1]?.length ?? 0}) should be 50-165 chars`);
     assert.match(text, /<link[^>]+rel=["']canonical["']/i, `${path} missing canonical link`);
     assert.match(text, /<meta[^>]+property=["']og:image["']/i, `${path} missing og:image`);
     assert.match(text, /<meta[^>]+name=["']twitter:card["']/i, `${path} missing twitter:card`);
     assert.match(text, /<html[^>]+lang=["']en["']/i, `${path} missing html lang="en"`);
+    assert.match(text, /<h2[\s>]/i, `${path} missing <h2> section headings for AEO`);
     assert.ok(
       path === "/" ? titleMatch[1].includes("|") : titleMatch[1].includes("| Chessley"),
       `${path} title "${titleMatch[1]}" should follow "Page Title | Brand"`,

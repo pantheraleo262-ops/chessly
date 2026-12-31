@@ -28,7 +28,7 @@ export const metadata: Metadata = {
     template: "%s | Chessley",
   },
   description:
-    "Free, open-source, local-first Chess Game Analyzer powered by Stockfish 19, Classification V2, an expressive Coach Tutor, Blunder Lab drills, and an offline IndexedDB Game Library.",
+    "Free local-first Chess Game Analyzer with Stockfish 19, Classification V2, an interactive Coach Tutor, Blunder Lab drills, and an offline Game Library.",
   robots: {
     index: true,
     follow: true,

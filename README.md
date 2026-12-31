@@ -16,6 +16,10 @@ Full Game Review with all 11 Classification V2 badges, an above-the-board Expres
 </p>
 
 <p>
+  <a href="https://scorebadge.com/site/chessly-psi.vercel.app"><img src="https://scorebadge.com/badge/chessly-psi.vercel.app.svg" alt="chessly-psi.vercel.app website score on scorebadge" height="22" /></a>
+</p>
+
+<p>
   <img src="https://img.shields.io/badge/Next.js-16%20(App%20Router)-000000?style=flat-square&logo=nextdotjs" alt="Next.js 16" />
   <img src="https://img.shields.io/badge/TypeScript-5-3178c6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/Tailwind%20CSS-v4-06b6d4?style=flat-square&logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
