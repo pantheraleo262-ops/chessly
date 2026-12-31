@@ -11,7 +11,7 @@ export const metadata: Metadata = {
     canonical: "/guide",
   },
   openGraph: {
-    title: "Methodology & Guide · Chessley",
+    title: "Methodology & Guide | Chessley",
     description:
       "Technical documentation for Chessley's Win% accuracy model, Classification V2, Stockfish 19 thermal guardrails, and offline IndexedDB architecture.",
     url: "/guide",

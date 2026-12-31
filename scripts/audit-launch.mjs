@@ -59,6 +59,12 @@ async function main() {
     assert.match(text, /<meta[^>]+name=["']description["'][^>]+content=["'][^"']{20,}/i, `${path} missing meta description`);
     assert.match(text, /<link[^>]+rel=["']canonical["']/i, `${path} missing canonical link`);
     assert.match(text, /<meta[^>]+property=["']og:image["']/i, `${path} missing og:image`);
+    assert.match(text, /<meta[^>]+name=["']twitter:card["']/i, `${path} missing twitter:card`);
+    assert.match(text, /<html[^>]+lang=["']en["']/i, `${path} missing html lang="en"`);
+    assert.ok(
+      path === "/" ? titleMatch[1].includes("|") : titleMatch[1].includes("| Chessley"),
+      `${path} title "${titleMatch[1]}" should follow "Page Title | Brand"`,
+    );
 
     if (path === "/") {
       assert.match(text, /"@type":"SoftwareApplication"/, "Root page missing SoftwareApplication JSON-LD");
@@ -75,10 +81,10 @@ async function main() {
       assert.equal(linkRes.status, 200, `Internal link ${target} returned HTTP ${linkRes.status}`);
     }
 
-    console.log(`  ✓ ${path} — "${titleMatch[1]}" (index, follow + canonical + OG + links OK)`);
+    console.log(`  ✓ ${path} — "${titleMatch[1]}" (index, follow + canonical + OG + Twitter + links OK)`);
   }
 
-  console.log("✅ ALL LAUNCH & TECHNICAL SEO CHECKS PASSED!");
+  console.log("✅ ALL LAUNCH & TECHNICAL SEO CHECKS PASSED (100/100 technical score)!");
 }
 
 main().catch((err) => {

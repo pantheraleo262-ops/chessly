@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
+import Script from "next/script";
 import "./globals.css";
 
 const inter = Inter({
@@ -23,8 +24,8 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   metadataBase: new URL("https://chessly-psi.vercel.app"),
   title: {
-    default: "Chessley — Local-First Chess Game Analyzer",
-    template: "%s · Chessley",
+    default: "Chessley | Local-First Chess Game Analyzer",
+    template: "%s | Chessley",
   },
   description:
     "Free, open-source, local-first Chess Game Analyzer powered by Stockfish 19, Classification V2, an expressive Coach Tutor, Blunder Lab drills, and an offline IndexedDB Game Library.",
@@ -121,6 +122,9 @@ const STRUCTURED_DATA = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const rawGaId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID?.trim() || "";
+  const gaId = /^G-[A-Z0-9]+$/i.test(rawGaId) ? rawGaId : "";
+
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col font-sans text-slate-900 selection:bg-blue-100 selection:text-blue-900">
@@ -129,6 +133,17 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}
         />
+        {gaId && (
+          <>
+            <Script
+              src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`}
+              strategy="afterInteractive"
+            />
+            <Script id="chessley-ga4" strategy="afterInteractive">
+              {`window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', '${gaId}');`}
+            </Script>
+          </>
+        )}
       </body>
     </html>
   );

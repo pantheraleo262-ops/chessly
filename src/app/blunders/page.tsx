@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     canonical: "/blunders",
   },
   openGraph: {
-    title: "Blunder Lab · Chessley",
+    title: "Blunder Lab | Chessley",
     description:
       "Diagnose recurring chess mistakes by phase and tactical motif, compare refutations, and fix blunders interactively with Stockfish.",
     url: "/blunders",
