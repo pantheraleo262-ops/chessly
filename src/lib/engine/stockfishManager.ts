@@ -242,6 +242,12 @@ class StockfishManager {
     }
   }
 
+  public async startNewGame(): Promise<void> {
+    await this.ensureStarted();
+    this.send("ucinewgame");
+    await this.waitForReady();
+  }
+
   public stopCurrent(label?: string) {
     if (label && this.activeJobLabel && this.activeJobLabel !== label) {
       return;

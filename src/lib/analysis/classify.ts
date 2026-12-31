@@ -272,7 +272,21 @@ export function classifyMove(input: ClassifyMoveInput): ClassifyMoveResult {
 
   const pv1 = evalBefore.lines[0];
   const pv2 = evalBefore.lines[1];
-  const isEngineTopMove = evalBefore.bestMoveUci === moveUci || pv1?.pvUci[0] === moveUci;
+  const isPrimaryTopMove = evalBefore.bestMoveUci === moveUci || pv1?.pvUci[0] === moveUci;
+
+  // Treat any co-optimal PV move (within 5cp / identical mate) as engine-top choice too
+  const matchedPv = evalBefore.lines.find((l) => l.pvUci[0] === moveUci);
+  const isCoOptimalTopMove = Boolean(
+    matchedPv &&
+      pv1 &&
+      ((pv1.mate !== null && matchedPv.mate === pv1.mate) ||
+        (pv1.mate === null &&
+          matchedPv.mate === null &&
+          pv1.scoreCp !== null &&
+          matchedPv.scoreCp !== null &&
+          Math.abs(pv1.scoreCp - matchedPv.scoreCp) <= 5)),
+  );
+  const isEngineTopMove = isPrimaryTopMove || isCoOptimalTopMove;
 
   const pv1WinMover = pv1 ? sideWinPercent(evalToWinPercent(pv1.scoreCp, pv1.mate), color) : winPctBeforeMover;
   const pv2WinMover = pv2 ? sideWinPercent(evalToWinPercent(pv2.scoreCp, pv2.mate), color) : pv1WinMover;
@@ -282,7 +296,12 @@ export function classifyMove(input: ClassifyMoveInput): ClassifyMoveResult {
     evalBefore.mate !== null && ((color === "w" && evalBefore.mate > 0) || (color === "b" && evalBefore.mate < 0));
   const moverMateAfter =
     evalAfter.mate !== null && ((color === "w" && evalAfter.mate > 0) || (color === "b" && evalAfter.mate < 0));
-  const missedMate = moverMateBefore && !moverMateAfter;
+  // Never penalize as missedMate when mover played the #1 engine move or kept an overwhelming >= +900cp edge
+  const missedMate =
+    !isEngineTopMove &&
+    moverMateBefore &&
+    !moverMateAfter &&
+    (scoreAfterMover === null || scoreAfterMover < 900);
 
   const { isSacrifice, sacrificedPiece } = detectPieceSacrifice(
     fenBefore,
@@ -290,7 +309,65 @@ export function classifyMove(input: ClassifyMoveInput): ClassifyMoveResult {
     evalAfter.lines[0],
   );
 
-  // 0. FORCED-MATE BLUNDER GUARD (NEVER Tricky / Good / Excellent!)
+  // 0. ENGINE #1 MOVE SAFEGUARD: Playing Stockfish's top choice can NEVER be an error/miss
+  // even when shallow search horizon noise causes evalAfter to dip slightly below evalBefore.
+  if (isEngineTopMove) {
+    const safeAccuracy = computeMoveAccuracy(winPctBeforeMover, Math.max(winPctBeforeMover, winPctAfterMover));
+    if (
+      isSacrifice &&
+      evalBefore.mate === null &&
+      winPctBeforeMover < 90 &&
+      winPctAfterMover >= 45
+    ) {
+      return {
+        classification: "brilliant",
+        epLoss: 0,
+        accuracy: Math.max(safeAccuracy, 98),
+        winPctBeforeMover,
+        winPctAfterMover,
+        isSacrifice: true,
+        sacrificedPiece,
+        missedMate: false,
+        allowsForcedMate: false,
+        mateAllowedDistance: null,
+      };
+    }
+    const flippedOutcome =
+      (winPctBeforeMover < 40 && winPctAfterMover >= 48) ||
+      (winPctBeforeMover >= 42 && winPctBeforeMover <= 68 && winPctAfterMover >= 72);
+    if (
+      (uniquenessGap >= 12 || (uniquenessGap >= 8 && flippedOutcome)) &&
+      winPctBeforeMover < 92 &&
+      evalBefore.mate === null
+    ) {
+      return {
+        classification: "great",
+        epLoss: 0,
+        accuracy: Math.max(safeAccuracy, 96),
+        winPctBeforeMover,
+        winPctAfterMover,
+        isSacrifice,
+        sacrificedPiece,
+        missedMate: false,
+        allowsForcedMate: false,
+        mateAllowedDistance: null,
+      };
+    }
+    return {
+      classification: "best",
+      epLoss: 0,
+      accuracy: 100,
+      winPctBeforeMover,
+      winPctAfterMover,
+      isSacrifice,
+      sacrificedPiece,
+      missedMate: false,
+      allowsForcedMate: false,
+      mateAllowedDistance: null,
+    };
+  }
+
+  // 0b. FORCED-MATE BLUNDER GUARD (NEVER Tricky / Good / Excellent!)
   if (allowsForcedMate && mateAfterAgainst !== null) {
     const isLongLost = scoreBeforeMover !== null && scoreBeforeMover < -600 && mateAfterAgainst > 5;
     const classification: MoveClassification = isLongLost ? "mistake" : "blunder";

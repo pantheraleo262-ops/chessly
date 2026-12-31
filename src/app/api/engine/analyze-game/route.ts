@@ -2,6 +2,7 @@ import { Chess } from "chess.js";
 import { getStockfishManager, getThermalDefaults } from "@/lib/engine/stockfishManager";
 import type { AnalyzeGameEvent, PositionEvaluation } from "@/lib/engine/types";
 import { evalToWinPercent } from "@/lib/analysis/winProbability";
+import { detectGameOpening } from "@/lib/analysis/openings";
 
 export const maxDuration = 300;
 
@@ -13,15 +14,28 @@ interface AnalyzeRequestBody {
   multiPV?: number;
 }
 
+function countPieces(fen: string): number {
+  const board = fen.split(" ")[0] || "";
+  let n = 0;
+  for (const ch of board) {
+    if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z")) n += 1;
+  }
+  return n;
+}
+
 function encodeSse(event: AnalyzeGameEvent): Uint8Array {
   return new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`);
 }
 
-function selectCriticalIndices(evals: PositionEvaluation[], baseDepth: number): number[] {
+function selectCriticalIndices(
+  evals: PositionEvaluation[],
+  baseDepth: number,
+  lastBookPly: number,
+): number[] {
   if (baseDepth >= 20) return [];
-  const scores = new Map<number, number>();
+  const pairImpacts: Array<{ prevIdx: number; curIdx: number; impact: number }> = [];
 
-  for (let i = 1; i < evals.length; i++) {
+  for (let i = Math.max(1, lastBookPly + 1); i < evals.length; i++) {
     const prev = evals[i - 1];
     const cur = evals[i];
     if (!prev || !cur) continue;
@@ -36,19 +50,26 @@ function selectCriticalIndices(evals: PositionEvaluation[], baseDepth: number): 
     const narrowPvGap =
       pv1 && pv2 && pv1.scoreCp !== null && pv2.scoreCp !== null && Math.abs(pv1.scoreCp - pv2.scoreCp) < 80;
 
-    if (swingWin >= 9 || swingCp >= 120 || mateAppeared || nearMateCheck || (i >= 10 && narrowPvGap && Math.abs(cur.winPctWhite - 50) < 30)) {
+    if (
+      swingWin >= 8 ||
+      swingCp >= 110 ||
+      mateAppeared ||
+      nearMateCheck ||
+      (i >= 10 && narrowPvGap && Math.abs(cur.winPctWhite - 50) < 32)
+    ) {
       const impact = swingWin + Math.min(20, swingCp / 40) + (mateAppeared ? 40 : 0) + (nearMateCheck ? 15 : 0);
-      scores.set(i - 1, Math.max(scores.get(i - 1) ?? 0, impact));
-      scores.set(i, Math.max(scores.get(i) ?? 0, impact));
+      pairImpacts.push({ prevIdx: i - 1, curIdx: i, impact });
     }
   }
 
-  // Cap Pass 2 to the 12 highest-impact critical positions so laptop thermals stay cool
-  return Array.from(scores.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 12)
-    .map(([idx]) => idx)
-    .sort((a, b) => a - b);
+  // Select top impact pairs cleanly so before/after positions always share deep depth!
+  const chosen = new Set<number>();
+  for (const pair of pairImpacts.sort((a, b) => b.impact - a.impact)) {
+    if (chosen.size >= 16) break;
+    chosen.add(pair.prevIdx);
+    chosen.add(pair.curIdx);
+  }
+  return Array.from(chosen).sort((a, b) => a - b);
 }
 
 export async function POST(req: Request) {
@@ -111,6 +132,7 @@ export async function POST(req: Request) {
 
       try {
         mgr.stopCurrent();
+        await mgr.startNewGame();
 
         const status = mgr.getStatus();
         if (!status.available) {
@@ -118,6 +140,8 @@ export async function POST(req: Request) {
           finish();
           return;
         }
+
+        const { lastBookPly } = detectGameOpening(body.fens);
 
         send({
           type: "start",
@@ -132,7 +156,7 @@ export async function POST(req: Request) {
         let lastProgressSent = 0;
         const pass1Results: PositionEvaluation[] = [];
 
-        // PASS 1: Fast baseline scan at requested depth
+        // PASS 1: Fast baseline scan (light depth on known Book plies, +2 depth boost in endgames <= 10 pieces)
         for (let i = 0; i < body.fens.length; i++) {
           if (abortController.signal.aborted || req.signal.aborted) {
             send({ type: "cancelled" });
@@ -140,14 +164,24 @@ export async function POST(req: Request) {
             return;
           }
 
+          const isKnownBook = i < lastBookPly;
+          const isEndgame = countPieces(body.fens[i]) <= 10;
           const evalDistFromEqual = Math.abs(prevWinPctWhite - 50);
-          const positionMultiPV =
-            baseMultiPV === 3 ? 3 : i >= 12 && evalDistFromEqual < 22 ? 3 : 2;
+          const posDepth = isKnownBook
+            ? Math.min(8, depth)
+            : isEndgame
+              ? Math.min(20, depth + 2)
+              : depth;
+          const positionMultiPV = isKnownBook
+            ? 1
+            : baseMultiPV === 3 || (i >= Math.max(8, lastBookPly) && evalDistFromEqual < 28)
+              ? 3
+              : 2;
 
           const evaluation = await mgr.evaluatePosition({
             fen: body.fens[i],
             ply: i,
-            depth,
+            depth: posDepth,
             multiPV: positionMultiPV,
             threads,
             hashMb,
@@ -155,7 +189,7 @@ export async function POST(req: Request) {
             jobLabel: "batch-review",
             onProgress: (curDepth) => {
               const now = Date.now();
-              if (now - lastProgressSent > 180 || curDepth === depth) {
+              if (now - lastProgressSent > 180 || curDepth === posDepth) {
                 lastProgressSent = now;
                 send({
                   type: "progress",
@@ -163,7 +197,7 @@ export async function POST(req: Request) {
                   total: body.fens.length,
                   ply: i,
                   currentDepth: curDepth,
-                  targetDepth: depth,
+                  targetDepth: posDepth,
                   pass: 1,
                 });
               }
@@ -182,8 +216,8 @@ export async function POST(req: Request) {
           });
         }
 
-        // PASS 2: Adaptive Critical Position Deepening (depth + 3 capped at D20, MultiPV = 3)
-        const criticalIndices = selectCriticalIndices(pass1Results, depth);
+        // PASS 2: Paired Critical Position Deepening (depth + 3 capped at D20, MultiPV = 3)
+        const criticalIndices = selectCriticalIndices(pass1Results, depth, lastBookPly);
         const deepDepth = Math.min(20, depth + 3);
         for (let k = 0; k < criticalIndices.length; k++) {
           if (abortController.signal.aborted || req.signal.aborted) {

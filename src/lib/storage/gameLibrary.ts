@@ -28,7 +28,7 @@ export interface SavedGameHeaders {
   source: GameSource;
 }
 
-export const ANALYSIS_VERSION = 3;
+export const ANALYSIS_VERSION = 4;
 export const ACTIVE_GAME_STORAGE_KEY = "chessley_active_game_id";
 
 export interface BlunderMasteryEntry {

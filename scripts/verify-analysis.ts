@@ -114,6 +114,21 @@ async function main() {
   });
   assert.notEqual(notTricky.classification, "tricky", "Tricky must never trigger when winPctBefore < 25%");
 
+  // Engine #1 move safeguard: even with shallow evalAfter horizon noise, top move is NEVER a miss/blunder
+  const topMoveHorizonNoise = classifyMove({
+    fenBefore: afterE4,
+    fenAfter: startFen,
+    moveUci: "d2d4",
+    color: "w",
+    isBook: false,
+    evalBefore: makeEval(afterE4, 28, null, 3, "d2d4"),
+    evalAfter: makeEval(startFen, 29, 550, null, "d7d5"),
+    prevClassification: "blunder",
+    prevMoveCapturedSquare: null,
+  });
+  assert.equal(topMoveHorizonNoise.classification, "best", "Engine #1 move must stay Best even if shallow evalAfter drops below mate");
+  assert.equal(topMoveHorizonNoise.accuracy, 100);
+
   console.log("5. Real Stockfish 19 2-Pass Calibration Test on Opera Game (Pass 1 D12 + Pass 2 D15)...");
   const thermal = getThermalDefaults();
   assert.equal(thermal.defaultThreads, 2);
@@ -201,7 +216,7 @@ async function main() {
   const story = buildGameStory(opera, analyzedMoves, summary);
   assert.ok(story && story.length > 20, "Game story headline must be populated");
 
-  assert.equal(ANALYSIS_VERSION, 3, `Expected ANALYSIS_VERSION === 3, got ${ANALYSIS_VERSION}`);
+  assert.equal(ANALYSIS_VERSION, 4, `Expected ANALYSIS_VERSION === 4, got ${ANALYSIS_VERSION}`);
   const counts = emptySavedCounts();
   counts.brilliant = summary.counts.w.brilliant + summary.counts.b.brilliant;
   counts.great = summary.counts.w.great + summary.counts.b.great;
@@ -272,7 +287,8 @@ async function main() {
   assert.ok(insights.topOpenings.some((o) => o.eco === "C41"), "Insights must aggregate ECO opening C41");
   assert.ok(insights.topMotifs.length >= 1, "Insights must extract top recurring motifs");
 
-  console.log("✅ ALL V3 UPGRADE, CALIBRATION, MOOD, SPEECH, EXPORT & INSIGHTS ASSERTIONS PASSED!");
+  console.log("✅ ALL V4 ACCURACY, CALIBRATION, MOOD, SPEECH, EXPORT & INSIGHTS ASSERTIONS PASSED!");
+  process.exit(0);
 }
 
 main().catch((err) => {

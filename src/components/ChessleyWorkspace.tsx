@@ -21,6 +21,7 @@ import {
   type SavedGameRecord,
 } from "@/lib/storage/gameLibrary";
 import { countUnmasteredBlunders } from "@/lib/analysis/blunderExtractor";
+import { detectGameOpening } from "@/lib/analysis/openings";
 import { evalToWinPercent, sideWinPercent, toExpectedPoints } from "@/lib/analysis/winProbability";
 import { getMoodCoachingCopy } from "@/lib/analysis/coaching";
 import { WasmStockfishClient } from "@/lib/engine/wasmClient";
@@ -579,9 +580,19 @@ export function ChessleyWorkspace() {
           const positionsMap = new Map<number, PositionEvaluation>();
           const pass1List: PositionEvaluation[] = [];
 
+          const { lastBookPly: bookCutoff } = detectGameOpening(targetGame.fens);
+
           for (let i = 0; i < targetGame.fens.length; i++) {
             if (controller.signal.aborted) break;
-            const ev = await wasmRef.current.evaluate(targetGame.fens[i], i, wasmDepth, 2);
+            const pieceBoard = (targetGame.fens[i].split(" ")[0] || "").replace(/[^a-zA-Z]/g, "");
+            const posDepth =
+              i < bookCutoff
+                ? Math.min(8, wasmDepth)
+                : pieceBoard.length <= 10
+                  ? Math.min(16, wasmDepth + 2)
+                  : wasmDepth;
+            const posMultiPv = i < bookCutoff ? 1 : 2;
+            const ev = await wasmRef.current.evaluate(targetGame.fens[i], i, posDepth, posMultiPv);
             positionsMap.set(i, ev);
             pass1List.push(ev);
             setEvalMap((prev) => {
@@ -592,19 +603,30 @@ export function ChessleyWorkspace() {
             setAnalysisProgress({ done: i + 1, total: targetGame.fens.length, pass: 1 });
           }
 
-          // Pass 2 WASM critical deepening (up to 8 critical plies at min(16, wasmDepth + 2), MultiPV 3)
+          // Pass 2 WASM paired critical deepening (up to 6 pairs = 12 plies at min(16, wasmDepth + 2), MultiPV 3)
           if (!controller.signal.aborted && pass1List.length === targetGame.fens.length) {
-            const crit = new Set<number>();
-            for (let i = 1; i < pass1List.length; i++) {
+            const pairImpacts: Array<{ prevIdx: number; curIdx: number; impact: number }> = [];
+            for (let i = Math.max(1, bookCutoff + 1); i < pass1List.length; i++) {
               const prev = pass1List[i - 1];
               const cur = pass1List[i];
               const swing = Math.abs(cur.winPctWhite - prev.winPctWhite);
-              if (swing >= 10 || (prev.mate === null && cur.mate !== null)) {
-                crit.add(i - 1);
-                crit.add(i);
+              const mateAppeared = prev.mate === null && cur.mate !== null;
+              const nearMate = prev.scoreCp !== null && Math.abs(prev.scoreCp) >= 700 && prev.mate === null;
+              if (swing >= 9 || mateAppeared || nearMate) {
+                pairImpacts.push({
+                  prevIdx: i - 1,
+                  curIdx: i,
+                  impact: swing + (mateAppeared ? 40 : 0) + (nearMate ? 15 : 0),
+                });
               }
             }
-            const critList = Array.from(crit).sort((a, b) => a - b).slice(0, 8);
+            const critSet = new Set<number>();
+            for (const pair of pairImpacts.sort((a, b) => b.impact - a.impact)) {
+              if (critSet.size >= 12) break;
+              critSet.add(pair.prevIdx);
+              critSet.add(pair.curIdx);
+            }
+            const critList = Array.from(critSet).sort((a, b) => a - b);
             const deepWasm = Math.min(16, wasmDepth + 2);
             for (const idx of critList) {
               if (controller.signal.aborted) break;
