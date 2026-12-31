@@ -21,9 +21,27 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Chessley — Local-First Chess Game Analyzer",
+  metadataBase: new URL("https://chessly-psi.vercel.app"),
+  title: {
+    default: "Chessley — Local-First Chess Game Analyzer",
+    template: "%s · Chessley",
+  },
   description:
-    "Analyze chess games locally or offline with Stockfish 19, Chess.com Classification V2, Win%-based accuracy, phase ratings, What-If branching, and a persistent Game Library.",
+    "Free, open-source, local-first Chess Game Analyzer powered by Stockfish 19, Classification V2, an expressive Coach Tutor, Blunder Lab drills, and an offline IndexedDB Game Library.",
+  openGraph: {
+    type: "website",
+    siteName: "Chessley",
+    title: "Chessley — Local-First Chess Game Analyzer",
+    description:
+      "Review games with Stockfish 19 (native or offline WASM), all 11 Classification V2 badges, an interactive Coach Tutor, and dedicated Blunder Lab drills.",
+    url: "/",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Chessley — Local-First Chess Game Analyzer",
+    description:
+      "Free, offline-first Stockfish 19 game analyzer with Classification V2, Coach Tutor moods, and Blunder Lab drills.",
+  },
   manifest: "/manifest.json",
   icons: {
     icon: [

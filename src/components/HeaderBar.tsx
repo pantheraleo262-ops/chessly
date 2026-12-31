@@ -87,12 +87,12 @@ export function HeaderBar({
     : "SF 19 WASM";
 
   return (
-    <header className="sticky top-0 z-40 shrink-0 h-14 px-3 sm:px-5 flex items-center">
-      <div className="max-w-[1440px] w-full mx-auto glass-panel rounded-2xl px-3 sm:px-4 py-1.5 flex items-center justify-between gap-2.5">
+    <header className="sticky top-0 z-40 shrink-0 h-14 px-2 sm:px-5 flex items-center">
+      <div className="max-w-[1440px] w-full mx-auto glass-panel rounded-2xl px-2 sm:px-4 py-1.5 flex items-center justify-between gap-1.5 sm:gap-2.5">
         {/* Brand + Nav Switch (Analyzer | Blunder Lab) */}
-        <div className="flex items-center gap-3 min-w-0">
-          <Link href="/" className="flex items-center gap-2 min-w-0 group">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-slate-900 to-slate-700 text-white flex items-center justify-center shadow-sm shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          <Link href="/" className="flex items-center gap-2 min-w-0 group shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-slate-900 to-slate-700 text-white flex items-center justify-center shadow-tinted-dark shrink-0">
               <span className="text-lg leading-none select-none" aria-hidden>
                 ♞
               </span>
@@ -113,25 +113,27 @@ export function HeaderBar({
           >
             <Link
               href="/"
-              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+              aria-label="Analyzer"
+              className={`inline-flex items-center gap-1 rounded-lg px-2 sm:px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                 activeRoute === "analyzer"
                   ? "bg-white text-slate-900 shadow-2xs"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
               <LayoutGrid size={12} />
-              <span>Analyzer</span>
+              <span className="hidden sm:inline">Analyzer</span>
             </Link>
             <Link
               href="/blunders"
-              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+              aria-label="Blunder Lab"
+              className={`inline-flex items-center gap-1 rounded-lg px-2 sm:px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors ${
                 activeRoute === "blunders"
                   ? "bg-white text-slate-900 shadow-2xs"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
               <Flame size={12} className="text-rose-500" />
-              <span>Blunder Lab</span>
+              <span className="hidden sm:inline">Blunder Lab</span>
               {unmasteredBlundersCount > 0 && (
                 <span className="rounded-full bg-rose-600 text-white px-1.5 py-0.2 text-[9px] font-mono font-bold leading-tight">
                   {unmasteredBlundersCount}
@@ -151,7 +153,7 @@ export function HeaderBar({
               </span>
               <div className="w-16 h-1.5 rounded-full bg-blue-200 overflow-hidden">
                 <div
-                  className="h-full bg-blue-600 transition-all duration-200"
+                  className="h-full bg-blue-600 transition-[width] duration-200"
                   style={{
                     width: `${Math.round(
                       (analysisProgress.done / Math.max(1, analysisProgress.total)) * 100,
@@ -193,7 +195,7 @@ export function HeaderBar({
             <button
               type="button"
               onClick={onInstallPwa}
-              className="animate-badge-pop hidden md:inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1.5 text-xs font-semibold shadow-xs transition active:scale-95"
+              className="animate-badge-pop hidden md:inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1.5 text-xs font-semibold shadow-tinted-teal whitespace-nowrap transition active:scale-95"
               title="Install Chessley as an offline desktop/web app"
             >
               <DownloadCloud size={14} />
@@ -208,7 +210,7 @@ export function HeaderBar({
             <button
               type="button"
               onClick={() => setPopoverOpen((o) => !o)}
-              className="glass-pill rounded-xl px-2.5 py-1.5 flex items-center gap-1.5 text-xs hover:bg-white transition"
+              className="glass-pill rounded-xl px-2 sm:px-2.5 py-1.5 flex items-center gap-1 sm:gap-1.5 text-xs hover:bg-white transition"
             >
               <span
                 className={`w-2 h-2 rounded-full shrink-0 ${
@@ -217,14 +219,17 @@ export function HeaderBar({
                     : "bg-emerald-500"
                 }`}
               />
-              <span className="font-mono font-semibold text-slate-800">{shortVersion}</span>
-              <span className="hidden lg:inline text-slate-400">·</span>
-              <span className="hidden lg:inline font-mono text-[11px] text-slate-600">
+              <span className="font-mono font-semibold text-slate-800 whitespace-nowrap">
+                <span className="sm:hidden">SF19</span>
+                <span className="hidden sm:inline">{shortVersion}</span>
+              </span>
+              <span className="hidden lg:inline text-slate-500">·</span>
+              <span className="hidden lg:inline font-mono text-[11px] text-slate-600 whitespace-nowrap">
                 {isNative
                   ? `${settings.threads}T · ${settings.hashMb}MB · D${settings.reviewDepth}`
                   : `Offline · D${Math.min(settings.reviewDepth, 14)}`}
               </span>
-              <ChevronDown size={13} className="text-slate-400" />
+              <ChevronDown size={13} className="text-slate-500" />
             </button>
 
             {popoverOpen && (
@@ -364,7 +369,7 @@ export function HeaderBar({
               type="button"
               onClick={onAnalyzeCurrent}
               disabled={isAnalyzing}
-              className="btn-square-fill hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-300/80 bg-white/80 hover:bg-white text-slate-800 px-3 py-1.5 text-xs font-medium transition active:scale-95 disabled:opacity-50"
+              className="btn-square-fill hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-300/80 bg-white/80 hover:bg-white text-slate-800 px-3 py-1.5 text-xs font-medium whitespace-nowrap transition active:scale-95 disabled:opacity-50"
               title="Run or re-run Stockfish Game Review"
             >
               <BlurIconSwap
@@ -381,7 +386,7 @@ export function HeaderBar({
               type="button"
               strength={4}
               onClick={onOpenImport}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 text-xs font-semibold shadow-sm"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 text-xs font-semibold shadow-tinted-dark whitespace-nowrap"
             >
               <Upload size={14} />
               <span className="sm:hidden">

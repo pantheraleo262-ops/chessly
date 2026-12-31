@@ -59,7 +59,7 @@ export function PlaybackControls({
         </button>
         <button
           type="button"
-          className="h-8 px-2.5 inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 text-white hover:bg-slate-800 active:scale-95 transition text-xs font-medium"
+          className="h-8 px-2.5 inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 text-white hover:bg-slate-800 active:scale-95 shadow-tinted-dark whitespace-nowrap transition text-xs font-medium"
           onClick={onTogglePlay}
           title={isPlaying ? "Pause (Space)" : "Auto-Play (Space)"}
         >
@@ -82,9 +82,9 @@ export function PlaybackControls({
         <button
           type="button"
           onClick={onToggleBestArrow}
-          className={`btn-trace-outline h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-medium border active:scale-95 transition ${
+          className={`btn-trace-outline h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-medium whitespace-nowrap border active:scale-95 transition ${
             showBestArrow
-              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
               : "bg-white/60 text-slate-600 border-slate-200/80 hover:bg-white"
           }`}
           title="Show Best Move for errors (green arrow)"
@@ -95,10 +95,10 @@ export function PlaybackControls({
         <button
           type="button"
           onClick={onToggleNextHint}
-          className={`btn-trace-outline h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-medium border active:scale-95 transition ${
+          className={`btn-trace-outline h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-medium whitespace-nowrap border active:scale-95 transition ${
             showNextHint
               ? "bg-blue-50 text-blue-700 border-blue-200"
-              : "bg-white/60 text-slate-500 border-slate-200/80 hover:bg-white"
+              : "bg-white/60 text-slate-600 border-slate-200/80 hover:bg-white"
           }`}
           title="Opt-in hint showing the side-to-move's next best move"
         >
@@ -108,7 +108,7 @@ export function PlaybackControls({
         <button
           type="button"
           onClick={onFlip}
-          className="btn-square-fill h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-medium bg-white/60 text-slate-600 border border-slate-200/80 hover:bg-white hover:text-slate-900 active:scale-95 transition"
+          className="btn-square-fill h-7 px-2 inline-flex items-center gap-1 rounded-lg text-[11px] font-medium whitespace-nowrap bg-white/60 text-slate-600 border border-slate-200/80 hover:bg-white hover:text-slate-900 active:scale-95 transition"
           title="Flip Board (F)"
         >
           <RotateCcw size={12} />

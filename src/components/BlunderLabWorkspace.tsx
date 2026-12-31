@@ -619,7 +619,7 @@ export function BlunderLabWorkspace() {
               {/* Mastery progress bar */}
               <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
                 <div
-                  className="h-full bg-gradient-to-r from-teal-500 to-emerald-500 transition-all duration-300"
+                  className="h-full bg-gradient-to-r from-teal-500 to-emerald-500 transition-[width] duration-300"
                   style={{
                     width: `${
                       diagnostics.total > 0
@@ -670,7 +670,7 @@ export function BlunderLabWorkspace() {
                       </span>
                     ))}
                   </div>
-                  <p className="text-[10px] text-slate-500 leading-snug">
+                  <p className="text-[11px] text-slate-600 leading-snug">
                     <strong>Focus Tip:</strong>{" "}
                     {MOTIF_TIPS[diagnostics.topMotifs[0][0]] ||
                       "Check forcing captures and checks before playing."}
@@ -797,9 +797,12 @@ export function BlunderLabWorkspace() {
         </section>
 
         {/* RIGHT COLUMN: Interactive Blunder Repair Studio */}
-        <section className="flex flex-col justify-center gap-1.5 min-h-0 w-full max-w-[660px] mx-auto lg:mx-0">
+        <section className="flex flex-col justify-center gap-1.5 min-h-0 min-w-0 w-full max-w-[660px] mx-auto lg:mx-0">
           {selectedItem ? (
-            <>
+            <div
+              className="flex flex-col gap-1.5 mx-auto w-full min-w-0"
+              style={{ maxWidth: "min(100%, calc(100vh - 254px + 42px))" }}
+            >
               <CoachTutorBar
                 move={null}
                 mood={prefs.coachMood}
@@ -835,114 +838,109 @@ export function BlunderLabWorkspace() {
                 }
               />
 
-              <div
-                className="flex flex-col gap-1.5 mx-auto w-full"
-                style={{ maxWidth: "min(100%, calc(100vh - 254px + 42px))" }}
-              >
-                <div className="flex items-center justify-between h-6 px-0.5 pl-10 text-xs">
-                  <span className="font-bold text-slate-800 truncate">
-                    {selectedItem.gameTitle}
-                  </span>
-                  <span className="font-mono text-[11px] text-slate-500">
-                    {checkingMove ? "Checking with Stockfish…" : mode === "fix" ? "Fix It Drill" : "Deep Compare"}
-                  </span>
-                </div>
+              <div className="flex items-center justify-between h-6 px-0.5 pl-[42px] text-xs">
+                <span className="font-bold text-slate-800 truncate">
+                  {selectedItem.gameTitle}
+                </span>
+                <span className="font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                  {checkingMove ? "Checking with Stockfish…" : mode === "fix" ? "Fix It Drill" : "Deep Compare"}
+                </span>
+              </div>
 
-                <div className="flex gap-2.5 items-stretch">
-                  <EvalBar
-                    scoreCp={evalSnapshot.scoreCp}
-                    mate={evalSnapshot.mate}
+              <div className="flex gap-2.5 items-stretch">
+                <EvalBar
+                  scoreCp={evalSnapshot.scoreCp}
+                  mate={evalSnapshot.mate}
+                  flipped={selectedItem.color === "b"}
+                  isAnalyzing={checkingMove}
+                />
+                <div
+                  className="flex-1 min-w-0"
+                  style={{ maxWidth: "min(100%, calc(100vh - 254px))" }}
+                >
+                  <ChessBoard
+                    fen={boardFen}
                     flipped={selectedItem.color === "b"}
-                    isAnalyzing={checkingMove}
+                    interactive={mode === "fix" && !checkingMove}
+                    lastMove={lastMove}
+                    arrows={drillArrows}
+                    highlightSquares={highlightSquares}
+                    animationsEnabled={prefs.animationsEnabled}
+                    celebrationTriggerKey={drillSuccessKey}
+                    badge={
+                      drillSuccessKey && lastMove
+                        ? { square: lastMove.to, classification: "brilliant" }
+                        : null
+                    }
+                    onMove={handleDrillMove}
                   />
-                  <div
-                    className="flex-1 min-w-0"
-                    style={{ maxWidth: "min(100%, calc(100vh - 254px))" }}
-                  >
-                    <ChessBoard
-                      fen={boardFen}
-                      flipped={selectedItem.color === "b"}
-                      interactive={mode === "fix" && !checkingMove}
-                      lastMove={lastMove}
-                      arrows={drillArrows}
-                      highlightSquares={highlightSquares}
-                      animationsEnabled={prefs.animationsEnabled}
-                      celebrationTriggerKey={drillSuccessKey}
-                      badge={
-                        drillSuccessKey && lastMove
-                          ? { square: lastMove.to, classification: "brilliant" }
-                          : null
-                      }
-                      onMove={handleDrillMove}
-                    />
-                  </div>
-                </div>
-
-                {/* Drill & Deep Compare Controls */}
-                <div className="pl-10 flex items-center justify-between gap-2 flex-wrap glass-panel rounded-xl px-2.5 py-1.5">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        clearTimers();
-                        setMode("fix");
-                        setBoardFen(selectedItem.fenBefore);
-                        setLastMove(null);
-                        setDrillFeedback(null);
-                        setEvalSnapshot({
-                          scoreCp: selectedItem.evalBeforeCp,
-                          mate: selectedItem.mateBefore,
-                        });
-                      }}
-                      className={`h-8 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 border transition ${
-                        mode === "fix"
-                          ? "bg-slate-900 text-white border-slate-900"
-                          : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                      }`}
-                    >
-                      <RotateCcw size={12} />
-                      <span>Fix It</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={triggerHint}
-                      className="h-8 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition"
-                    >
-                      <Lightbulb size={12} />
-                      <span>{hintLevel === 0 ? "Hint 1" : "Hint 2"}</span>
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => runCompareSequence("blunder")}
-                      className={`h-8 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 border transition ${
-                        mode === "compare" && compareSide === "blunder"
-                          ? "bg-rose-600 text-white border-rose-600"
-                          : "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
-                      }`}
-                    >
-                      <Swords size={12} />
-                      <span>Your Blunder</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => runCompareSequence("best")}
-                      className={`h-8 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1 border transition ${
-                        mode === "compare" && compareSide === "best"
-                          ? "bg-emerald-600 text-white border-emerald-600"
-                          : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-                      }`}
-                    >
-                      <Play size={12} />
-                      <span>Best Line</span>
-                    </button>
-                  </div>
                 </div>
               </div>
-            </>
+
+              {/* Drill & Deep Compare Controls */}
+              <div className="ml-[42px] flex items-center justify-between gap-2 flex-wrap glass-panel rounded-xl px-2.5 py-1.5">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearTimers();
+                      setMode("fix");
+                      setBoardFen(selectedItem.fenBefore);
+                      setLastMove(null);
+                      setDrillFeedback(null);
+                      setEvalSnapshot({
+                        scoreCp: selectedItem.evalBeforeCp,
+                        mate: selectedItem.mateBefore,
+                      });
+                    }}
+                    className={`h-8 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 border transition-colors ${
+                      mode === "fix"
+                        ? "bg-slate-900 text-white border-slate-900 shadow-tinted-dark"
+                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <RotateCcw size={12} />
+                    <span>Fix It</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={triggerHint}
+                    className="h-8 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition-colors"
+                  >
+                    <Lightbulb size={12} />
+                    <span>{hintLevel === 0 ? "Hint 1" : "Hint 2"}</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => runCompareSequence("blunder")}
+                    className={`h-8 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 border transition-colors ${
+                      mode === "compare" && compareSide === "blunder"
+                        ? "bg-rose-600 text-white border-rose-600 shadow-tinted-rose"
+                        : "bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100"
+                    }`}
+                  >
+                    <Swords size={12} />
+                    <span>Your Blunder</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => runCompareSequence("best")}
+                    className={`h-8 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap inline-flex items-center gap-1 border transition-colors ${
+                      mode === "compare" && compareSide === "best"
+                        ? "bg-emerald-600 text-white border-emerald-600 shadow-tinted-emerald"
+                        : "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                    }`}
+                  >
+                    <Play size={12} />
+                    <span>Best Line</span>
+                  </button>
+                </div>
+              </div>
+            </div>
           ) : (
             <div className="glass-panel rounded-2xl p-10 text-center space-y-3">
               <Eye size={28} className="mx-auto text-slate-400" />

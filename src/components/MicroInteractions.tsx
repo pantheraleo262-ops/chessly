@@ -72,7 +72,7 @@ export const BlurIconSwap: React.FC<{
 }> = ({ swapped, iconA, iconB, sizeClass = "w-3.5 h-3.5" }) => (
   <span className={`relative inline-flex items-center justify-center shrink-0 ${sizeClass}`}>
     <span
-      className={`absolute inset-0 inline-flex items-center justify-center transition-all duration-200 ${
+      className={`absolute inset-0 inline-flex items-center justify-center transition-[transform,opacity,filter] duration-200 ${
         swapped
           ? "opacity-0 scale-75 blur-[3px]"
           : "opacity-100 scale-100 blur-0"
@@ -81,7 +81,7 @@ export const BlurIconSwap: React.FC<{
       {iconA}
     </span>
     <span
-      className={`absolute inset-0 inline-flex items-center justify-center transition-all duration-200 ${
+      className={`absolute inset-0 inline-flex items-center justify-center transition-[transform,opacity,filter] duration-200 ${
         swapped
           ? "opacity-100 scale-100 blur-0"
           : "opacity-0 scale-75 blur-[3px]"
@@ -218,7 +218,7 @@ export const SquashToggle: React.FC<{
         }`}
       >
         <span
-          className={`h-5 rounded-full bg-white shadow-sm transition-all duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+          className={`h-5 rounded-full bg-white shadow-sm transition-[width,transform] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
             stretching ? "w-6" : "w-5"
           } ${checked ? (stretching ? "translate-x-3" : "translate-x-4") : "translate-x-0"}`}
         />
@@ -460,7 +460,7 @@ export const ProgressMorphButton: React.FC<{
     type={type}
     disabled={disabled || state === "loading"}
     onClick={onClick}
-    className={`relative overflow-hidden inline-flex items-center justify-center gap-1.5 rounded-xl font-semibold text-xs transition-all duration-300 active:scale-95 disabled:opacity-75 cursor-pointer ${
+    className={`relative overflow-hidden inline-flex items-center justify-center gap-1.5 rounded-xl font-semibold text-xs whitespace-nowrap transition-[transform,background-color,color,box-shadow] duration-300 active:scale-95 disabled:opacity-75 cursor-pointer ${
       state === "loading"
         ? "bg-blue-600 text-white"
         : state === "sent"
@@ -507,7 +507,7 @@ export const ExpandableSearch: React.FC<{
 
   return (
     <div
-      className={`flex items-center rounded-xl border bg-white/80 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden h-8 ${
+      className={`flex items-center rounded-xl border bg-white/80 focus-within:ring-2 focus-within:ring-blue-600/35 transition-[width,border-color,background-color] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden h-8 ${
         isOpen
           ? "flex-1 border-blue-400 bg-white px-2.5 shadow-2xs"
           : "w-8 border-slate-200 hover:border-slate-400 justify-center cursor-pointer shrink-0"
@@ -535,7 +535,7 @@ export const ExpandableSearch: React.FC<{
         }}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className={`bg-transparent text-xs text-slate-900 placeholder:text-slate-400 outline-none transition-all duration-300 ${
+        className={`bg-transparent text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none transition-[width,margin,opacity] duration-300 ${
           isOpen ? "w-full ml-2 opacity-100" : "w-0 ml-0 opacity-0 pointer-events-none"
         }`}
       />
@@ -544,7 +544,7 @@ export const ExpandableSearch: React.FC<{
           type="button"
           onClick={() => onChange("")}
           aria-label="Clear search"
-          className="ml-1 p-0.5 rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+          className="ml-1 p-0.5 rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
         >
           <X className="w-3 h-3" />
         </button>
@@ -572,7 +572,7 @@ export const LiquidHeartButton: React.FC<{
       type="button"
       onClick={toggle}
       aria-pressed={liked}
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold transition-all cursor-pointer active:scale-95 ${
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold whitespace-nowrap transition-[transform,background-color,border-color,color] cursor-pointer active:scale-95 ${
         liked
           ? "bg-rose-50 border-rose-200 text-rose-700"
           : "bg-white border-slate-200 text-slate-600 hover:border-rose-200 hover:text-rose-600"

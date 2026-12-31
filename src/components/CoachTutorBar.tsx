@@ -197,8 +197,8 @@ export function CoachTutorBar({
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 min-w-0">
             {move && <ClassificationBadge classification={move.classification} size="xs" />}
-            <span className="text-[11px] font-bold text-slate-900 truncate">{headline}</span>
-            <span className="hidden sm:inline text-[10px] font-medium text-slate-400">
+            <span className="text-xs font-bold text-slate-900 truncate">{headline}</span>
+            <span className="hidden sm:inline text-[11px] font-medium text-slate-600 whitespace-nowrap">
               · {copy.coachName}
             </span>
           </div>
@@ -212,10 +212,10 @@ export function CoachTutorBar({
                   type="button"
                   onClick={() => onChangeMood(m.id)}
                   title={m.title}
-                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold transition ${
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold whitespace-nowrap transition-colors ${
                     mood === m.id
                       ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-600 hover:text-slate-900"
+                      : "text-slate-700 hover:text-slate-900"
                   }`}
                 >
                   {m.label}
@@ -234,10 +234,10 @@ export function CoachTutorBar({
             <button
               type="button"
               onClick={onToggleVoiceDictation}
-              className={`px-1.5 h-6 rounded-lg border text-[10px] font-semibold inline-flex items-center gap-0.5 transition ${
+              className={`px-1.5 h-6 rounded-lg border text-[10px] font-semibold whitespace-nowrap inline-flex items-center gap-0.5 transition-colors ${
                 voiceDictation
                   ? "bg-blue-600 text-white border-blue-600"
-                  : "bg-white/80 text-slate-500 border-slate-200/80 hover:text-slate-800"
+                  : "bg-white/80 text-slate-600 border-slate-200/80 hover:text-slate-900"
               }`}
               title={voiceDictation ? "Auto-dictation ON" : "Auto-dictation OFF"}
             >
@@ -248,7 +248,7 @@ export function CoachTutorBar({
         </div>
 
         <div className="flex items-center justify-between gap-2">
-          <p className="text-[11px] text-slate-700 leading-snug line-clamp-2 flex-1">
+          <p className="text-xs font-normal text-slate-700 leading-snug line-clamp-2 flex-1">
             {explanation}
           </p>
 
@@ -259,10 +259,10 @@ export function CoachTutorBar({
                 <button
                   type="button"
                   onClick={onPlayBestLine}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-semibold border transition ${
+                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap border transition-colors ${
                     playingBestLine
-                      ? "bg-emerald-600 text-white border-emerald-600"
-                      : "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                      ? "bg-emerald-600 text-white border-emerald-600 shadow-tinted-emerald"
+                      : "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
                   }`}
                   title="Animate the engine's best continuation on the board"
                 >
@@ -274,7 +274,7 @@ export function CoachTutorBar({
                 <button
                   type="button"
                   onClick={onRetryMove}
-                  className="inline-flex items-center gap-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold transition"
+                  className="inline-flex items-center gap-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap transition-colors"
                   title="Step back and try finding a better move directly on the board"
                 >
                   <RotateCcw size={10} />

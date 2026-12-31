@@ -224,7 +224,9 @@ export function ReviewPanel({
                     </span>
                   )}
                 </div>
-                <p className="text-xs font-medium text-slate-800 leading-snug">{gameStory}</p>
+                <blockquote className="hang-quote text-xs font-medium text-slate-800 leading-snug">
+                  &ldquo;{gameStory}&rdquo;
+                </blockquote>
               </div>
             )}
 
@@ -239,7 +241,7 @@ export function ReviewPanel({
             {/* Key Moments Jump Strip */}
             {keyMoments.length > 0 && (
               <div className="space-y-1">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-0.5">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 px-0.5">
                   Key Moments
                 </div>
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
@@ -286,7 +288,7 @@ export function ReviewPanel({
                     </div>
                   </div>
 
-                  <div className="rounded-2xl bg-slate-900 text-white border border-slate-800 p-3 text-center space-y-1 shadow-xs">
+                  <div className="rounded-2xl bg-slate-900 text-white border border-slate-800 p-3 text-center space-y-1 shadow-tinted-dark">
                     <div className="text-[11px] font-semibold text-slate-300 truncate flex items-center justify-center gap-1.5">
                       <span className="w-2.5 h-2.5 rounded-xs bg-slate-700 border border-slate-500 inline-block" />
                       <span>{game.black}</span>
@@ -317,7 +319,7 @@ export function ReviewPanel({
                       >
                         <div className="flex items-center gap-2 min-w-[110px]">
                           <span className="font-semibold text-slate-800">{p.label}</span>
-                          {!p.present && <span className="text-[10px] text-slate-400">N/A</span>}
+                          {!p.present && <span className="text-[11px] text-slate-500">N/A</span>}
                         </div>
                         {p.present ? (
                           <div className="flex items-center gap-4">
@@ -351,7 +353,7 @@ export function ReviewPanel({
                             </div>
                           </div>
                         ) : (
-                          <span className="text-[11px] text-slate-400">—</span>
+                          <span className="text-[11px] text-slate-500">—</span>
                         )}
                       </div>
                     ))}

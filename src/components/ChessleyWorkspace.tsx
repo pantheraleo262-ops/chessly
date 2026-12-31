@@ -1335,31 +1335,10 @@ export function ChessleyWorkspace() {
       )}
 
       <main className="flex-1 min-h-0 lg:h-[calc(100vh-56px)] lg:overflow-hidden max-w-[1440px] w-full mx-auto px-3 sm:px-5 pb-3 pt-1 grid grid-cols-1 lg:grid-cols-[minmax(0,1.08fr)_minmax(380px,0.92fr)] gap-4 items-stretch">
-        {/* LEFT COLUMN: CoachTutorBar + Players + EvalBar + Dynamic Square ChessBoard + Playback */}
-        <section className="flex flex-col justify-center gap-1.5 min-h-0 w-full max-w-[660px] mx-auto lg:mx-0 lg:justify-self-end">
-          {/* Expressive Coach Tutor Bar directly above the board */}
-          <CoachTutorBar
-            move={whatIf.active ? null : activeMainMove}
-            mood={prefs.coachMood}
-            onChangeMood={(coachMood) => updatePrefs({ coachMood })}
-            isStart={currentPly === 0 && !whatIf.active}
-            openingLabel={opening ? `${opening.eco} · ${opening.name}` : undefined}
-            gameSummaryLabel={`${game.white} vs ${game.black} (${game.moves.length} plies)`}
-            voiceDictation={prefs.voiceDictation}
-            onToggleVoiceDictation={() => {
-              if (prefs.voiceDictation) cancelSpeech();
-              updatePrefs({ voiceDictation: !prefs.voiceDictation });
-            }}
-            onSpeakNow={handleSpeakNow}
-            onPlayBestLine={handlePlayBestLinePreview}
-            canPlayBestLine={canPlayBestLine}
-            playingBestLine={Boolean(bestLinePreview?.active)}
-            onRetryMove={handleRetryCurrentMove}
-            canRetryMove={!whatIf.active && currentPly > 0}
-          />
-
+        {/* LEFT COLUMN: Shared aligned edge width for TutorBar + Players + EvalBar + Board + Playback */}
+        <section className="flex flex-col justify-center gap-1.5 min-h-0 min-w-0 w-full max-w-[660px] mx-auto lg:mx-0 lg:justify-self-end">
           <div
-            className="flex flex-col gap-1 mx-auto w-full"
+            className="flex flex-col gap-1.5 mx-auto w-full min-w-0"
             style={{
               maxWidth:
                 evalMap.size === 0 && !isAnalyzing
@@ -1367,8 +1346,29 @@ export function ChessleyWorkspace() {
                   : "min(100%, calc(100vh - 260px + 42px))",
             }}
           >
+            {/* Expressive Coach Tutor Bar directly above the board, flush with outer edges */}
+            <CoachTutorBar
+              move={whatIf.active ? null : activeMainMove}
+              mood={prefs.coachMood}
+              onChangeMood={(coachMood) => updatePrefs({ coachMood })}
+              isStart={currentPly === 0 && !whatIf.active}
+              openingLabel={opening ? `${opening.eco} · ${opening.name}` : undefined}
+              gameSummaryLabel={`${game.white} vs ${game.black} (${game.moves.length} plies)`}
+              voiceDictation={prefs.voiceDictation}
+              onToggleVoiceDictation={() => {
+                if (prefs.voiceDictation) cancelSpeech();
+                updatePrefs({ voiceDictation: !prefs.voiceDictation });
+              }}
+              onSpeakNow={handleSpeakNow}
+              onPlayBestLine={handlePlayBestLinePreview}
+              canPlayBestLine={canPlayBestLine}
+              playingBestLine={Boolean(bestLinePreview?.active)}
+              onRetryMove={handleRetryCurrentMove}
+              canRetryMove={!whatIf.active && currentPly > 0}
+            />
+
             {/* Top Player Bar */}
-            <div className="flex items-center justify-between h-6 px-0.5 pl-10">
+            <div className="flex items-center justify-between h-6 px-0.5 pl-[42px]">
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={`w-3.5 h-3.5 rounded-sm border shrink-0 ${
@@ -1431,7 +1431,7 @@ export function ChessleyWorkspace() {
             </div>
 
             {/* Bottom Player Bar */}
-            <div className="flex items-center justify-between h-6 px-0.5 pl-10">
+            <div className="flex items-center justify-between h-6 px-0.5 pl-[42px]">
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={`w-3.5 h-3.5 rounded-sm border shrink-0 ${
@@ -1460,7 +1460,7 @@ export function ChessleyWorkspace() {
             </div>
 
             {/* Playback Controls */}
-            <div className="pl-10">
+            <div className="pl-[42px]">
               <PlaybackControls
                 currentPly={currentPly}
                 maxPly={game.moves.length}

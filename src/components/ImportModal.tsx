@@ -132,7 +132,14 @@ export function ImportModal({ open, isOnline = true, onClose, onSelectGame }: Im
     e?.preventDefault();
     const trimmed = gameUrl.trim();
     if (!trimmed) {
-      setUrlError("Paste a Lichess or Chess.com game URL.");
+      setUrlError("Paste a Lichess or Chess.com game URL (e.g., https://lichess.org/AbCd1234).");
+      return;
+    }
+    const lower = trimmed.toLowerCase();
+    if (!lower.includes("lichess.org/") && !lower.includes("chess.com/")) {
+      setUrlError(
+        "Unrecognized URL — include lichess.org/{gameId} or chess.com/game/live/{id}.",
+      );
       return;
     }
     setLoadingUrl(true);
@@ -409,18 +416,23 @@ export function ImportModal({ open, isOnline = true, onClose, onSelectGame }: Im
                 <input
                   type="text"
                   value={gameUrl}
+                  aria-invalid={Boolean(urlError)}
                   onChange={(e) => {
                     setGameUrl(e.target.value);
                     setUrlError(null);
                     setUrlFallback(null);
                   }}
                   placeholder="https://lichess.org/... or https://www.chess.com/game/live/..."
-                  className="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                  className={`flex-1 rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 ${
+                    urlError
+                      ? "border-red-400 focus:ring-red-500/25 focus:border-red-500"
+                      : "border-slate-300 focus:ring-blue-500/30 focus:border-blue-500"
+                  }`}
                 />
                 <button
                   type="submit"
                   disabled={loadingUrl}
-                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 transition shrink-0"
+                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 text-sm font-semibold whitespace-nowrap inline-flex items-center gap-1.5 disabled:opacity-60 shadow-tinted-dark transition shrink-0"
                 >
                   {loadingUrl && <Loader2 size={14} className="animate-spin" />}
                   <span>Import</span>
@@ -490,13 +502,18 @@ export function ImportModal({ open, isOnline = true, onClose, onSelectGame }: Im
                 </div>
                 <textarea
                   value={pgnText}
+                  aria-invalid={Boolean(pgnError)}
                   onChange={(e) => {
                     setPgnText(e.target.value);
                     setPgnError(null);
                   }}
                   rows={6}
                   placeholder={`[Event "Live Chess"]\n[White "Player1"]\n[Black "Player2"]\n\n1. e4 e5 2. Nf3 Nc6 ...`}
-                  className="w-full rounded-xl border border-slate-300 bg-white p-3 font-mono text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                  className={`w-full rounded-xl border bg-white p-3 font-mono text-xs text-slate-800 placeholder:text-slate-500 focus:outline-none focus:ring-2 ${
+                    pgnError
+                      ? "border-red-400 focus:ring-red-500/25 focus:border-red-500"
+                      : "border-slate-300 focus:ring-blue-500/30 focus:border-blue-500"
+                  }`}
                 />
                 {pgnError && (
                   <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 flex items-start gap-2">
@@ -509,7 +526,7 @@ export function ImportModal({ open, isOnline = true, onClose, onSelectGame }: Im
                     type="button"
                     onClick={() => handleAnalyzePgn()}
                     disabled={!pgnText.trim()}
-                    className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-semibold disabled:opacity-40 transition"
+                    className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-semibold whitespace-nowrap disabled:opacity-40 shadow-tinted-dark transition"
                   >
                     Validate &amp; Analyze PGN
                   </button>
