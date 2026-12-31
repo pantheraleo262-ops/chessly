@@ -18,6 +18,9 @@ import {
   BookOpen,
   Library,
   Zap,
+  FileDown,
+  ImageDown,
+  Crown,
 } from "lucide-react";
 import type { EngineLine, PositionEvaluation } from "@/lib/engine/types";
 import {
@@ -28,7 +31,10 @@ import {
   type MoveClassification,
 } from "@/lib/analysis/types";
 import type { ParsedGame } from "@/lib/chess/pgn";
-import type { SavedGameRecord } from "@/lib/storage/gameLibrary";
+import { buildAnnotatedPgn } from "@/lib/chess/annotatedPgn";
+import { renderReviewCardPng } from "@/lib/export/reviewCardPng";
+import { triggerDownload, type SavedGameRecord } from "@/lib/storage/gameLibrary";
+import type { TablebaseResponse } from "@/app/api/engine/tablebase/route";
 import { ClassificationBadge } from "@/components/ClassificationBadge";
 import { AdvantageGraph } from "@/components/AdvantageGraph";
 import { LibraryPanel } from "@/components/LibraryPanel";
@@ -85,6 +91,16 @@ interface ReviewPanelProps {
   onImportLibraryJson: (jsonStr: string) => Promise<number>;
   onSaveCurrentGame: () => void;
   currentGameSaved: boolean;
+  isOnline?: boolean;
+}
+
+function countFenPieces(fen: string): number {
+  const board = fen.split(" ")[0] || "";
+  let count = 0;
+  for (const ch of board) {
+    if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z")) count += 1;
+  }
+  return count;
 }
 
 export function ReviewPanel({
@@ -116,10 +132,42 @@ export function ReviewPanel({
   onImportLibraryJson,
   onSaveCurrentGame,
   currentGameSaved,
+  isOnline = true,
 }: ReviewPanelProps) {
   const [showAllClasses, setShowAllClasses] = useState(false);
   const [reportColor, setReportColor] = useState<"w" | "b">(perspective);
+  const [cardStatus, setCardStatus] = useState<string | null>(null);
+  const [tablebase, setTablebase] = useState<TablebaseResponse | null>(null);
+  const [tablebaseLoading, setTablebaseLoading] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  const pieceCount = countFenPieces(currentFen);
+  const syzygyEligible = activeTab === "engine" && isOnline && pieceCount > 0 && pieceCount <= 7;
+
+  useEffect(() => {
+    if (!syzygyEligible) return;
+    let active = true;
+    const controller = new AbortController();
+    Promise.resolve().then(() => {
+      if (active) setTablebaseLoading(true);
+    });
+    fetch(`/api/engine/tablebase?fen=${encodeURIComponent(currentFen)}`, {
+      signal: controller.signal,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: TablebaseResponse | null) => {
+        if (!active) return;
+        setTablebase(data);
+        setTablebaseLoading(false);
+      })
+      .catch(() => {
+        if (active) setTablebaseLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [syzygyEligible, currentFen]);
 
   useEffect(() => {
     const el = scrollContainerRef.current;
@@ -253,6 +301,59 @@ export function ReviewPanel({
                 <blockquote className="hang-quote max-w-[65ch] text-xs font-medium text-slate-800 leading-snug">
                   &ldquo;{gameStory}&rdquo;
                 </blockquote>
+                {summary && (
+                  <div className="pt-1 flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const pgnStr = buildAnnotatedPgn(game, analyzedMoves, summary);
+                        const safe = `${game.white}_vs_${game.black}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+                        triggerDownload(`${safe}_annotated.pgn`, pgnStr, "application/x-chess-pgn");
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition"
+                      title="Export annotated PGN with NAG badges, %eval tags, and coaching comments"
+                    >
+                      <FileDown size={12} className="text-blue-600" />
+                      <span>Annotated .pgn</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const blob = await renderReviewCardPng(game, summary, gameStory);
+                          const safe = `${game.white}_vs_${game.black}`.replace(/[^a-zA-Z0-9_-]/g, "_");
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          a.href = url;
+                          a.download = `${safe}_chessley.png`;
+                          document.body.appendChild(a);
+                          a.click();
+                          a.remove();
+                          URL.revokeObjectURL(url);
+                          let copied = false;
+                          if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+                            try {
+                              await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+                              copied = true;
+                            } catch {
+                              // clipboard permission not granted
+                            }
+                          }
+                          setCardStatus(copied ? "Saved & Copied!" : "PNG Saved!");
+                          setTimeout(() => setCardStatus(null), 2600);
+                        } catch {
+                          setCardStatus("Export failed");
+                          setTimeout(() => setCardStatus(null), 2200);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/90 hover:bg-teal-100 text-teal-800 px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition"
+                      title="Download a 1200x630 PNG Game Review Card to share"
+                    >
+                      <ImageDown size={12} />
+                      <span>{cardStatus ?? "Share Card"}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -684,6 +785,79 @@ export function ReviewPanel({
                     {wm.san}
                   </button>
                 ))}
+              </div>
+            )}
+
+            {/* 7-Piece Syzygy Endgame Tablebase (when <= 7 pieces remain & online) */}
+            {pieceCount > 0 && pieceCount <= 7 && (
+              <div className="rounded-2xl border border-amber-200/80 bg-amber-50/75 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-amber-900 inline-flex items-center gap-1.5">
+                    <Crown size={13} className="text-amber-600" />
+                    <span>Syzygy 7-Piece Tablebase ({pieceCount} pieces)</span>
+                  </span>
+                  {tablebaseLoading && (
+                    <span className="font-mono text-[10px] text-amber-700">Querying…</span>
+                  )}
+                  {!isOnline && (
+                    <span className="font-mono text-[10px] text-amber-800">Offline (SF Active)</span>
+                  )}
+                </div>
+                {tablebase?.supported && tablebase.category && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="rounded-md bg-amber-900 text-white px-2 py-0.5 font-mono text-[11px] font-bold uppercase">
+                        {tablebase.category.replace(/_/g, " ")}
+                      </span>
+                      {tablebase.dtz !== null && tablebase.dtz !== undefined && (
+                        <span className="font-mono text-[11px] text-amber-900">
+                          DTZ {Math.abs(tablebase.dtz)}
+                        </span>
+                      )}
+                    </div>
+                    {tablebase.topMoves && tablebase.topMoves.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {tablebase.topMoves.map((tm) => {
+                          // Lichess Syzygy returns `tm.category` from the opponent's POV after `tm` is played.
+                          const moverOutcome =
+                            tm.category === "loss"
+                              ? "W"
+                              : tm.category === "win"
+                                ? "L"
+                                : tm.category === "draw"
+                                  ? "D"
+                                  : tm.category === "cursed-win" || tm.category === "cursed_win"
+                                    ? "D"
+                                    : tm.category === "blessed-loss" || tm.category === "blessed_loss"
+                                      ? "D"
+                                      : tm.category;
+                          return (
+                            <button
+                              key={tm.uci}
+                              type="button"
+                              onClick={() => onPlayPvLine(currentFen, [tm.uci], 0)}
+                              className="rounded px-2 py-0.5 font-mono text-[11px] bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 transition"
+                              title={`Play ${tm.san} (Mover outcome: ${moverOutcome}${tm.dtz !== null ? `, DTZ ${Math.abs(tm.dtz)}` : ""})`}
+                            >
+                              {tm.san}{" "}
+                              <span
+                                className={`text-[10px] font-bold ${
+                                  moverOutcome === "W"
+                                    ? "text-emerald-700"
+                                    : moverOutcome === "L"
+                                      ? "text-rose-700"
+                                      : "text-amber-700"
+                                }`}
+                              >
+                                {moverOutcome}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

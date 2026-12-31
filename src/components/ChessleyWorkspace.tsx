@@ -1542,6 +1542,7 @@ export function ChessleyWorkspace() {
             onImportLibraryJson={handleImportLibraryJson}
             onSaveCurrentGame={handleSaveCurrentGame}
             currentGameSaved={currentGameSaved}
+            isOnline={isOnline}
           />
         </section>
       </main>

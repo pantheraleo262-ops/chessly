@@ -12,6 +12,8 @@ import { formatSanToSpeech, formatCoachingSpeech } from "../src/lib/audio/chessS
 import { getMoodCoachingCopy, extractKeyMoments, buildGameStory } from "../src/lib/analysis/coaching";
 import { extractBlunderItemsFromGames, countUnmasteredBlunders } from "../src/lib/analysis/blunderExtractor";
 import { ANALYSIS_VERSION, emptySavedCounts, type SavedGameRecord } from "../src/lib/storage/gameLibrary";
+import { buildAnnotatedPgn } from "../src/lib/chess/annotatedPgn";
+import { computeLibraryInsights } from "../src/lib/analysis/libraryStats";
 import type { PositionEvaluation } from "../src/lib/engine/types";
 
 function makeEval(fen: string, ply: number, scoreCp: number | null, mate: number | null, bestMoveUci: string | null, pv2Cp?: number): PositionEvaluation {
@@ -257,7 +259,20 @@ async function main() {
   const unmasteredCount = countUnmasteredBlunders([mockRecord]);
   assert.equal(unmasteredCount, expectedUnmastered, "Unmastered blunder count should match unfixed blunders/misses");
 
-  console.log("✅ ALL V3 UPGRADE, CALIBRATION, MOOD, SPEECH & BLUNDER LAB ASSERTIONS PASSED!");
+  console.log("7. Annotated PGN export & cross-game library insights checks...");
+  const annotated = buildAnnotatedPgn(opera, analyzedMoves, summary);
+  assert.ok(annotated.includes("$3"), "Annotated PGN must include $3 NAG for 10. Nxb5!!");
+  assert.ok(annotated.includes("$4"), "Annotated PGN must include $4 NAG for 9... b5??");
+  assert.ok(annotated.includes("[%eval "), "Annotated PGN must include [%eval ...] comments");
+  const reparsed = parsePgn(annotated);
+  assert.equal(reparsed.moves.length, opera.moves.length, "Annotated PGN must remain cleanly re-parseable");
+
+  const insights = computeLibraryInsights([mockRecord]);
+  assert.equal(insights.analyzedGames, 1);
+  assert.ok(insights.topOpenings.some((o) => o.eco === "C41"), "Insights must aggregate ECO opening C41");
+  assert.ok(insights.topMotifs.length >= 1, "Insights must extract top recurring motifs");
+
+  console.log("✅ ALL V3 UPGRADE, CALIBRATION, MOOD, SPEECH, EXPORT & INSIGHTS ASSERTIONS PASSED!");
 }
 
 main().catch((err) => {

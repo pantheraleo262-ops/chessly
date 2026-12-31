@@ -11,12 +11,21 @@ import {
   Tag,
   StickyNote,
   FileText,
+  FileDown,
   Bookmark,
   Check,
+  BarChart3,
+  ChevronDown,
+  ChevronUp,
   X,
 } from "lucide-react";
 import type { GameSource, SavedGameRecord } from "@/lib/storage/gameLibrary";
 import { exportLibraryJson, triggerDownload } from "@/lib/storage/gameLibrary";
+import { parsePgn } from "@/lib/chess/pgn";
+import { buildAnnotatedPgn } from "@/lib/chess/annotatedPgn";
+import { buildProgressiveReview } from "@/lib/analysis/reviewBuilder";
+import { computeLibraryInsights } from "@/lib/analysis/libraryStats";
+import type { PositionEvaluation } from "@/lib/engine/types";
 import { ArrowRelay, DrawCheckIcon } from "@/components/MicroInteractions";
 
 type SortMode = "recent" | "date" | "acc-high" | "acc-low";
@@ -66,7 +75,25 @@ export function LibraryPanel({
   const [draftNotes, setDraftNotes] = useState("");
   const [draftTags, setDraftTags] = useState("");
   const [importMsg, setImportMsg] = useState<string | null>(null);
+  const [insightsOpen, setInsightsOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const insights = useMemo(() => computeLibraryInsights(games), [games]);
+
+  const handleExportAnnotated = (g: SavedGameRecord, safeName: string) => {
+    try {
+      const parsed = parsePgn(g.pgn);
+      const evalMap = new Map<number, PositionEvaluation>();
+      for (const pos of g.analysis?.positions ?? []) {
+        evalMap.set(pos.ply, pos);
+      }
+      const { analyzedMoves, summary } = buildProgressiveReview(parsed, evalMap);
+      const annotated = buildAnnotatedPgn(parsed, analyzedMoves, summary);
+      triggerDownload(`${safeName}_annotated.pgn`, annotated, "application/x-chess-pgn");
+    } catch {
+      triggerDownload(`${safeName}.pgn`, g.pgn, "application/x-chess-pgn");
+    }
+  };
 
   const handleDeleteWithCollapse = (g: SavedGameRecord) => {
     setCollapsingId(g.id);
@@ -330,6 +357,71 @@ export function LibraryPanel({
         </button>
       </div>
 
+      {/* Collapsible Cross-Game Opening & Habit Insights */}
+      {insights.analyzedGames > 0 && (
+        <div className="rounded-xl border border-slate-200/80 bg-white/75 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setInsightsOpen((o) => !o)}
+            aria-expanded={insightsOpen}
+            className="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-700 hover:bg-white transition"
+          >
+            <span className="inline-flex items-center gap-1.5 min-w-0">
+              <BarChart3 size={12} className="text-teal-600 shrink-0" />
+              <span className="truncate">
+                Insights: Avg {insights.overallAvgAccuracy?.toFixed(1) ?? "—"}%
+                {insights.topOpenings[0] ? ` · Top: ${insights.topOpenings[0].eco}` : ""}
+                {insights.topMotifs[0] ? ` · Leak: ${insights.topMotifs[0].motif}` : ""}
+              </span>
+            </span>
+            {insightsOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </button>
+
+          {insightsOpen && (
+            <div className="px-3 pb-2.5 pt-1 border-t border-slate-200/60 space-y-2 text-[11px]">
+              {insights.topOpenings.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Top Openings (click to filter)
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {insights.topOpenings.map((op) => (
+                      <button
+                        key={op.eco + op.name}
+                        type="button"
+                        onClick={() => setSearch(op.eco !== "—" ? op.eco : op.name)}
+                        className="rounded-lg border border-amber-200 bg-amber-50/80 hover:bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-900 transition"
+                        title={`${op.name} — ${op.wins}W / ${op.draws}D / ${op.losses}L`}
+                      >
+                        <span className="font-mono font-bold">{op.eco}</span> · {op.games}g ·{" "}
+                        <span className="font-mono">{op.avgAccuracy}%</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {insights.topMotifs.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Recurring Habit Leaks
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {insights.topMotifs.map((m) => (
+                      <span
+                        key={m.motif}
+                        className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-800"
+                      >
+                        {m.motif} <span className="font-mono">×{m.count}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Cards List */}
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white/50 p-6 text-center space-y-2">
@@ -482,10 +574,20 @@ export function LibraryPanel({
                         type="button"
                         onClick={() => triggerDownload(`${safeName}.pgn`, g.pgn, "application/x-chess-pgn")}
                         className="p-1 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition"
-                        title="Export .pgn"
+                        title="Export raw .pgn"
                       >
                         <FileText size={13} />
                       </button>
+                      {g.analysis && (
+                        <button
+                          type="button"
+                          onClick={() => handleExportAnnotated(g, safeName)}
+                          className="p-1 rounded-lg text-blue-600 hover:text-blue-800 hover:bg-blue-50 transition"
+                          title="Export annotated .pgn (NAG + %eval + notes)"
+                        >
+                          <FileDown size={13} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onOpenGame(g)}
