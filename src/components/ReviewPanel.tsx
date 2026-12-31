@@ -32,7 +32,7 @@ import type { SavedGameRecord } from "@/lib/storage/gameLibrary";
 import { ClassificationBadge } from "@/components/ClassificationBadge";
 import { AdvantageGraph } from "@/components/AdvantageGraph";
 import { LibraryPanel } from "@/components/LibraryPanel";
-import { NumberOdometer, SlidingTabBar } from "@/components/MicroInteractions";
+import { NumberOdometer, SlidingTabBar, TextDecode } from "@/components/MicroInteractions";
 import { formatEvalScore, evalToWinPercent, sideWinPercent } from "@/lib/analysis/winProbability";
 import { accuracyToStatusColor } from "@/lib/analysis/accuracy";
 import { buildGameStory, extractKeyMoments } from "@/lib/analysis/coaching";
@@ -246,7 +246,7 @@ export function ReviewPanel({
                     <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-800 bg-amber-50 border border-amber-200/80 rounded-full px-2 py-0.5 truncate max-w-[230px]">
                       <BookOpen size={10} />
                       <span className="font-mono font-bold">{opening.eco}</span>
-                      <span className="truncate">{opening.name}</span>
+                      <TextDecode text={opening.name} className="truncate" />
                     </span>
                   )}
                 </div>

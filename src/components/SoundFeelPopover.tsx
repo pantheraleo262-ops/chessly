@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import { Volume2, VolumeX, SlidersHorizontal } from "lucide-react";
-import type { SoundPack, UserPreferences } from "@/lib/preferences/userPrefs";
+import type { BoardTheme, SoundPack, UserPreferences } from "@/lib/preferences/userPrefs";
 import { SquashToggle } from "@/components/MicroInteractions";
 import { unlockAudio, playMoveSound } from "@/lib/audio/soundEngine";
 
@@ -119,6 +119,64 @@ export function SoundFeelPopover({ prefs, onChangePrefs }: SoundFeelPopoverProps
               }}
               className="w-full accent-slate-900 cursor-pointer"
             />
+          </div>
+
+          {/* Board Surface Theme (Radial Ink Wipe) */}
+          <div className="space-y-1.5 pt-1 border-t border-slate-200/80">
+            <span className="font-medium text-slate-700 block">Board Surface</span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: "slate", label: "Slate Glass", light: "#f1f4f8", dark: "#8ca3b7" },
+                  { id: "tournament", label: "Tournament", light: "#eeeed2", dark: "#769656" },
+                  { id: "walnut", label: "Walnut", light: "#f0d9b5", dark: "#b58863" },
+                ] as Array<{ id: BoardTheme; label: string; light: string; dark: string }>
+              ).map((t) => {
+                const active = prefs.boardTheme === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const x = `${Math.round(rect.left + rect.width / 2)}px`;
+                      const y = `${Math.round(rect.top + rect.height / 2)}px`;
+                      const doc = document as Document & {
+                        startViewTransition?: (cb: () => void) => void;
+                      };
+                      const applyTheme = () => {
+                        document.documentElement.dataset.boardTheme = t.id;
+                        onChangePrefs({ boardTheme: t.id });
+                      };
+                      if (
+                        typeof doc.startViewTransition === "function" &&
+                        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+                      ) {
+                        document.documentElement.style.setProperty("--wipe-x", x);
+                        document.documentElement.style.setProperty("--wipe-y", y);
+                        doc.startViewTransition(applyTheme);
+                      } else {
+                        applyTheme();
+                      }
+                    }}
+                    className={`rounded-lg py-1.5 px-1 text-[10px] font-semibold border flex items-center justify-center gap-1 whitespace-nowrap transition ${
+                      active
+                        ? "bg-slate-900 text-white border-slate-900 ring-1 ring-slate-900/20"
+                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-xs border border-black/15 shrink-0"
+                      style={{
+                        background: `linear-gradient(135deg, ${t.light} 50%, ${t.dark} 50%)`,
+                      }}
+                    />
+                    <span>{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Animations & Voice Dictation */}

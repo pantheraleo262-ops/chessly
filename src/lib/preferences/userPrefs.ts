@@ -1,5 +1,6 @@
 export type SoundPack = "wood" | "glass" | "off";
 export type CoachMood = "cheerful" | "sassy" | "critical";
+export type BoardTheme = "slate" | "tournament" | "walnut";
 
 export interface UserPreferences {
   soundPack: SoundPack;
@@ -8,6 +9,7 @@ export interface UserPreferences {
   animationsEnabled: boolean;
   voiceDictation: boolean;
   coachMood: CoachMood;
+  boardTheme: BoardTheme;
 }
 
 export const DEFAULT_USER_PREFS: UserPreferences = {
@@ -17,6 +19,7 @@ export const DEFAULT_USER_PREFS: UserPreferences = {
   animationsEnabled: true,
   voiceDictation: false,
   coachMood: "cheerful",
+  boardTheme: "slate",
 };
 
 const STORAGE_KEY = "chessley_user_prefs";
@@ -48,6 +51,12 @@ export function loadUserPrefs(): UserPreferences {
         parsed.coachMood === "critical"
           ? parsed.coachMood
           : DEFAULT_USER_PREFS.coachMood,
+      boardTheme:
+        parsed.boardTheme === "slate" ||
+        parsed.boardTheme === "tournament" ||
+        parsed.boardTheme === "walnut"
+          ? parsed.boardTheme
+          : DEFAULT_USER_PREFS.boardTheme,
     };
   } catch {
     return DEFAULT_USER_PREFS;

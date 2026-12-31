@@ -167,6 +167,10 @@ export function BlunderLabWorkspace() {
     });
   }, []);
 
+  useEffect(() => {
+    document.documentElement.dataset.boardTheme = prefs.boardTheme;
+  }, [prefs.boardTheme]);
+
   const useNativeEngine = Boolean(
     isOnline && engineStatus?.backend === "native" && engineStatus?.available,
   );

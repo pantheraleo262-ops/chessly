@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "audit:launch": "node scripts/audit-launch.mjs",
     "setup:stockfish": "node scripts/setup-stockfish.mjs",
     "setup:openings": "node scripts/setup-openings.mjs",
     "setup:pieces": "node scripts/setup-pieces.mjs",

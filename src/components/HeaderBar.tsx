@@ -13,6 +13,7 @@ import {
   WifiOff,
   Flame,
   LayoutGrid,
+  BookOpen,
 } from "lucide-react";
 import type { EngineSettings, EngineStatus } from "@/lib/engine/types";
 import type { UserPreferences } from "@/lib/preferences/userPrefs";
@@ -25,7 +26,7 @@ import {
 import { SoundFeelPopover } from "@/components/SoundFeelPopover";
 
 interface HeaderBarProps {
-  activeRoute?: "analyzer" | "blunders";
+  activeRoute?: "analyzer" | "blunders" | "guide";
   unmasteredBlundersCount?: number;
   engineStatus: EngineStatus | null;
   settings: EngineSettings;
@@ -139,6 +140,18 @@ export function HeaderBar({
                   {unmasteredBlundersCount}
                 </span>
               )}
+            </Link>
+            <Link
+              href="/guide"
+              aria-label="Methodology and Guide"
+              className={`hidden md:inline-flex items-center gap-1 rounded-lg px-2 sm:px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                activeRoute === "guide"
+                  ? "bg-white text-slate-900 shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <BookOpen size={12} />
+              <span>Guide</span>
             </Link>
           </nav>
         </div>

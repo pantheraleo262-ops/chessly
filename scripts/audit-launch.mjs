@@ -1,0 +1,87 @@
+#!/usr/bin/env node
+/**
+ * Automated Launch & Technical SEO Checker (per DfTz7rtDtuh / DfEiuZ4RVnw checklists).
+ * Usage: node scripts/audit-launch.mjs [baseUrl]
+ */
+import assert from "node:assert/strict";
+
+const BASE = (process.argv[2] || "http://localhost:3000").replace(/\/$/, "");
+const PAGES = ["/", "/blunders", "/guide"];
+
+async function fetchText(path) {
+  const res = await fetch(`${BASE}${path}`);
+  const text = await res.text();
+  return { status: res.status, headers: res.headers, text };
+}
+
+async function main() {
+  console.log(`Auditing Chessley Launch & Technical SEO against ${BASE}...`);
+
+  // 1. Verify robots.txt
+  const robots = await fetchText("/robots.txt");
+  assert.equal(robots.status, 200, `robots.txt expected 200, got ${robots.status}`);
+  assert.match(robots.text, /Allow:\s*\//i, "robots.txt must allow /");
+  assert.match(robots.text, /Sitemap:\s*https?:\/\/.+\/sitemap\.xml/i, "robots.txt must reference sitemap.xml");
+  console.log("  ✓ /robots.txt valid");
+
+  // 2. Verify sitemap.xml
+  const sitemap = await fetchText("/sitemap.xml");
+  assert.equal(sitemap.status, 200, `sitemap.xml expected 200, got ${sitemap.status}`);
+  assert.match(sitemap.text, /<urlset/i, "sitemap.xml must contain <urlset>");
+  assert.match(sitemap.text, /\/blunders<\/loc>/, "sitemap.xml must list /blunders");
+  assert.match(sitemap.text, /\/guide<\/loc>/, "sitemap.xml must list /guide");
+  console.log("  ✓ /sitemap.xml lists /, /blunders, and /guide");
+
+  // 3. Verify OpenGraph image endpoint
+  const og = await fetch(`${BASE}/opengraph-image`);
+  assert.equal(og.status, 200, `/opengraph-image expected 200, got ${og.status}`);
+  assert.match(og.headers.get("content-type") || "", /image\/png/i, "/opengraph-image must return image/png");
+  console.log("  ✓ /opengraph-image returns 200 image/png");
+
+  // 4. Verify each HTML page (zero noindex, unique titles, descriptions, canonicals, OG, broken internal links)
+  const seenTitles = new Set();
+  const checkedLinks = new Set();
+
+  for (const path of PAGES) {
+    const { status, text } = await fetchText(path);
+    assert.equal(status, 200, `${path} expected HTTP 200, got ${status}`);
+
+    // Zero accidental noindex
+    assert.ok(!/content=["'][^"']*noindex/i.test(text), `${path} contains forbidden noindex meta tag!`);
+    assert.match(text, /<meta[^>]+name=["']robots["'][^>]+index,\s*follow/i, `${path} missing robots index, follow`);
+
+    // Unique <title> and non-empty <meta name="description">
+    const titleMatch = text.match(/<title>([^<]+)<\/title>/i);
+    assert.ok(titleMatch && titleMatch[1].trim().length > 5, `${path} missing <title>`);
+    assert.ok(!seenTitles.has(titleMatch[1]), `${path} duplicates title "${titleMatch[1]}"`);
+    seenTitles.add(titleMatch[1]);
+
+    assert.match(text, /<meta[^>]+name=["']description["'][^>]+content=["'][^"']{20,}/i, `${path} missing meta description`);
+    assert.match(text, /<link[^>]+rel=["']canonical["']/i, `${path} missing canonical link`);
+    assert.match(text, /<meta[^>]+property=["']og:image["']/i, `${path} missing og:image`);
+
+    if (path === "/") {
+      assert.match(text, /"@type":"SoftwareApplication"/, "Root page missing SoftwareApplication JSON-LD");
+      assert.match(text, /"@type":"FAQPage"/, "Root page missing FAQPage JSON-LD");
+    }
+
+    // Broken internal link check
+    const hrefMatches = text.matchAll(/href=["'](\/[^"'#?]*)["']/g);
+    for (const m of hrefMatches) {
+      const target = m[1];
+      if (!target || target.startsWith("/_next") || checkedLinks.has(target)) continue;
+      checkedLinks.add(target);
+      const linkRes = await fetch(`${BASE}${target}`);
+      assert.equal(linkRes.status, 200, `Internal link ${target} returned HTTP ${linkRes.status}`);
+    }
+
+    console.log(`  ✓ ${path} — "${titleMatch[1]}" (index, follow + canonical + OG + links OK)`);
+  }
+
+  console.log("✅ ALL LAUNCH & TECHNICAL SEO CHECKS PASSED!");
+}
+
+main().catch((err) => {
+  console.error("Launch SEO audit failed:", err);
+  process.exit(1);
+});

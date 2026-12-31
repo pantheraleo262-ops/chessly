@@ -630,6 +630,130 @@ export const NumberOdometer: React.FC<{
   );
 };
 
+/**
+ * Reel (DhB18uut7Kn): Text Decode — letters briefly scramble then resolve cleanly.
+ */
+const DECODE_GLYPHS = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789";
+
+export const TextDecode: React.FC<{
+  text: string;
+  className?: string;
+}> = ({ text, className = "" }) => {
+  const [decodeState, setDecodeState] = useState<{ source: string; step: number } | null>(null);
+  const totalSteps = Math.min(12, Math.max(6, Math.ceil(text.length / 3)));
+
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+
+    let curStep = 0;
+    const timer = window.setInterval(() => {
+      curStep += 1;
+      setDecodeState({ source: text, step: curStep });
+      if (curStep >= totalSteps) {
+        window.clearInterval(timer);
+      }
+    }, 32);
+
+    return () => window.clearInterval(timer);
+  }, [text, totalSteps]);
+
+  const rendered =
+    decodeState && decodeState.source === text && decodeState.step < totalSteps
+      ? Array.from(text)
+          .map((ch, i) => {
+            const revealCount = Math.floor((decodeState.step / totalSteps) * text.length);
+            if (ch === " " || ch === "·" || ch === "-" || i < revealCount) return ch;
+            return DECODE_GLYPHS[(i * 7 + decodeState.step * 3) % DECODE_GLYPHS.length];
+          })
+          .join("")
+      : text;
+
+  return (
+    <span className={className}>
+      <span aria-hidden="true">{rendered}</span>
+      <span className="sr-only">{text}</span>
+    </span>
+  );
+};
+
+export interface StackedToastItem {
+  id: string;
+  title: string;
+  subtitle?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  onDismiss?: () => void;
+}
+
+/**
+ * Reel (DhB18uut7Kn): Toast Stack — notifications compress into a clean stack,
+ * expanding smoothly on hover/focus.
+ */
+export const ToastStack: React.FC<{
+  items: StackedToastItem[];
+}> = ({ items }) => {
+  const [expanded, setExpanded] = useState(false);
+  if (items.length === 0) return null;
+
+  return (
+    <div
+      onMouseEnter={() => setExpanded(true)}
+      onMouseLeave={() => setExpanded(false)}
+      className="fixed bottom-4 right-4 z-50 w-[min(340px,calc(100vw-2rem))] flex flex-col-reverse gap-2"
+      aria-live="polite"
+    >
+      {items.map((item, idx) => {
+        const depth = items.length - 1 - idx;
+        const collapsedOffset = expanded ? 0 : Math.min(depth * 7, 14);
+        const collapsedScale = expanded ? 1 : Math.max(0.92, 1 - depth * 0.035);
+        return (
+          <div
+            key={item.id}
+            style={{
+              transform: `translate3d(0, ${collapsedOffset}px, 0) scale(${collapsedScale})`,
+              zIndex: 50 - depth,
+            }}
+            className="animate-sheet-up glass-panel-strong rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs shadow-tinted-dark transition-transform duration-200 origin-bottom"
+          >
+            <div className="min-w-0">
+              <div className="font-semibold text-slate-900 truncate">{item.title}</div>
+              {item.subtitle && (
+                <div className="text-[11px] text-slate-600 truncate">{item.subtitle}</div>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {item.actionLabel && item.onAction && (
+                <button
+                  type="button"
+                  onClick={item.onAction}
+                  className="rounded-lg bg-slate-900 hover:bg-blue-600 text-white px-2.5 py-1 font-semibold whitespace-nowrap transition"
+                >
+                  {item.actionLabel}
+                </button>
+              )}
+              {item.onDismiss && (
+                <button
+                  type="button"
+                  onClick={item.onDismiss}
+                  aria-label="Dismiss notification"
+                  className="p-1 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
 /** Reel 1 #11: Cursor Ring Surface */
 export const CursorRingSurface: React.FC<{
   children: React.ReactNode;

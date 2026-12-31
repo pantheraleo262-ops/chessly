@@ -35,6 +35,12 @@ export const metadata: Metadata = {
   alternates: {
     canonical: "/",
   },
+  verification: {
+    google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION || undefined,
+    other: process.env.NEXT_PUBLIC_BING_VERIFICATION
+      ? { "msvalidate.01": process.env.NEXT_PUBLIC_BING_VERIFICATION }
+      : undefined,
+  },
   openGraph: {
     type: "website",
     siteName: "Chessley",
@@ -65,11 +71,64 @@ export const metadata: Metadata = {
   },
 };
 
+const STRUCTURED_DATA = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      name: "Chessley",
+      applicationCategory: "GameApplication",
+      operatingSystem: "Web, Windows",
+      url: "https://chessly-psi.vercel.app",
+      description:
+        "Free, open-source, local-first Chess Game Analyzer powered by Stockfish 19, Classification V2, Win% accuracy, Coach Tutor moods, and Blunder Lab drills.",
+      offers: {
+        "@type": "Offer",
+        price: "0",
+        priceCurrency: "USD",
+      },
+    },
+    {
+      "@type": "FAQPage",
+      mainEntity: [
+        {
+          "@type": "Question",
+          name: "How does Chessley analyze chess games without subscriptions?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "Chessley runs Stockfish 19 either natively on your local machine or via a bundled single-threaded WebAssembly worker (Stockfish 19 Lite) directly inside your browser, storing analyzed games locally in IndexedDB.",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "How are Accuracy % and Classification V2 calculated?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "Stockfish centipawns and forced-mate scores are converted into Win Probability via a logistic curve, then scored by Expected Points loss across all 11 Classification V2 tiers including Brilliant (!!), Great (!), Tricky (!?), Miss, and Blunder (??).",
+          },
+        },
+        {
+          "@type": "Question",
+          name: "What is the Chessley Blunder Lab?",
+          acceptedAnswer: {
+            "@type": "Answer",
+            text: "Blunder Lab groups mistakes and blunders by game phase and tactical motif (such as Hanging Piece, Fork/Double Attack, or Allows Forced Mate) so you can replay refutations or practice finding Stockfish's best move interactively.",
+          },
+        },
+      ],
+    },
+  ],
+};
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col font-sans text-slate-900 selection:bg-blue-100 selection:text-blue-900">
         {children}
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}
+        />
       </body>
     </html>
   );

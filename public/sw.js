@@ -1,8 +1,9 @@
 /* Chessley Offline-First Service Worker */
-const CACHE_VERSION = "chessley-v4";
+const CACHE_VERSION = "chessley-v5";
 const PRECACHE_URLS = [
   "/",
   "/blunders",
+  "/guide",
   "/manifest.json",
   "/icons/icon-192.png",
   "/icons/icon-512.png",

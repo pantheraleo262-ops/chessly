@@ -40,7 +40,7 @@ import { EvalBar } from "@/components/EvalBar";
 import { PlaybackControls } from "@/components/PlaybackControls";
 import { ImportModal } from "@/components/ImportModal";
 import { ReviewPanel, type WhatIfState } from "@/components/ReviewPanel";
-import { MagneticButton } from "@/components/MicroInteractions";
+import { MagneticButton, ToastStack, type StackedToastItem } from "@/components/MicroInteractions";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -131,6 +131,12 @@ export function ChessleyWorkspace() {
 
   // Sound, Animations, Voice Dictation & Coach Mood preferences
   const [prefs, setPrefs] = useState<UserPreferences>(DEFAULT_USER_PREFS);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const savedNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.boardTheme = prefs.boardTheme;
+  }, [prefs.boardTheme]);
 
   // PWA & network state
   const [isOnline, setIsOnline] = useState<boolean>(true);
@@ -958,6 +964,9 @@ export function ChessleyWorkspace() {
   const handleSaveCurrentGame = useCallback(async () => {
     await saveUnanalyzedGame(game, gameSource);
     await refreshLibrary();
+    if (savedNoticeTimerRef.current) clearTimeout(savedNoticeTimerRef.current);
+    setSavedNotice(`${game.white} vs ${game.black}`);
+    savedNoticeTimerRef.current = setTimeout(() => setSavedNotice(null), 3800);
   }, [game, gameSource, refreshLibrary]);
 
   const handleInstallPwa = useCallback(async () => {
@@ -1537,20 +1546,32 @@ export function ChessleyWorkspace() {
         </section>
       </main>
 
-      {undoDeleted && (
-        <div className="animate-sheet-up fixed bottom-4 left-1/2 -translate-x-1/2 z-50 glass-panel-strong rounded-xl px-4 py-2.5 flex items-center gap-3 text-xs shadow-lg">
-          <span className="text-slate-800">
-            Deleted <strong>{undoDeleted.headers.white} vs {undoDeleted.headers.black}</strong>
-          </span>
-          <button
-            type="button"
-            onClick={handleUndoDelete}
-            className="rounded-lg bg-slate-900 text-white px-2.5 py-1 font-semibold hover:bg-blue-600 transition"
-          >
-            Undo
-          </button>
-        </div>
-      )}
+      <ToastStack
+        items={[
+          ...(savedNotice
+            ? [
+                {
+                  id: "saved-toast",
+                  title: "Saved to Offline Library",
+                  subtitle: savedNotice,
+                  onDismiss: () => setSavedNotice(null),
+                } satisfies StackedToastItem,
+              ]
+            : []),
+          ...(undoDeleted
+            ? [
+                {
+                  id: `undo-${undoDeleted.id}`,
+                  title: `Deleted ${undoDeleted.headers.white} vs ${undoDeleted.headers.black}`,
+                  subtitle: "Removed from IndexedDB",
+                  actionLabel: "Undo",
+                  onAction: handleUndoDelete,
+                  onDismiss: () => setUndoDeleted(null),
+                } satisfies StackedToastItem,
+              ]
+            : []),
+        ]}
+      />
 
       {importOpen && (
         <ImportModal
