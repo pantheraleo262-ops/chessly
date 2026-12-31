@@ -21,6 +21,7 @@ import { SAMPLE_GAMES } from "@/lib/chess/sampleGames";
 import { parsePgn } from "@/lib/chess/pgn";
 import {
   ArrowRelay,
+  DrawCheckIcon,
   LiftTiltCard,
   SlidingTabBar,
 } from "@/components/MicroInteractions";
@@ -259,57 +260,70 @@ export function ImportModal({ open, isOnline = true, onClose, onSelectGame }: Im
                   </span>
                 </div>
               )}
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => switchPlatform("chesscom")}
-                  className={`flex-1 py-2 rounded-xl text-xs font-semibold border transition ${
-                    platform === "chesscom"
-                      ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
-                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                  }`}
-                >
-                  Chess.com
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchPlatform("lichess")}
-                  className={`flex-1 py-2 rounded-xl text-xs font-semibold border transition ${
-                    platform === "lichess"
-                      ? "bg-slate-900 text-white border-slate-900 shadow-sm"
-                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                  }`}
-                >
-                  Lichess
-                </button>
+              <div className="space-y-1.5">
+                <span className="block text-xs font-semibold text-slate-700">Platform</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={platform === "chesscom"}
+                    onClick={() => switchPlatform("chesscom")}
+                    className={`flex-1 py-2 rounded-xl text-xs font-semibold border transition inline-flex items-center justify-center gap-1.5 ${
+                      platform === "chesscom"
+                        ? "bg-emerald-600 text-white border-emerald-700 ring-2 ring-emerald-500/25 shadow-sm"
+                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    {platform === "chesscom" && <DrawCheckIcon className="w-3.5 h-3.5" />}
+                    <span>Chess.com</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={platform === "lichess"}
+                    onClick={() => switchPlatform("lichess")}
+                    className={`flex-1 py-2 rounded-xl text-xs font-semibold border transition inline-flex items-center justify-center gap-1.5 ${
+                      platform === "lichess"
+                        ? "bg-slate-900 text-white border-slate-900 ring-2 ring-slate-900/20 shadow-sm"
+                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    {platform === "lichess" && <DrawCheckIcon className="w-3.5 h-3.5" />}
+                    <span>Lichess</span>
+                  </button>
+                </div>
               </div>
 
-              <form onSubmit={fetchGames} className="flex gap-2">
-                <div className="relative flex-1">
-                  <Search
-                    size={15}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                  />
-                  <input
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder={
-                      platform === "chesscom"
-                        ? "e.g., MagnusCarlsen or hikaru"
-                        : "e.g., DrNykterstein or EricRosen"
-                    }
-                    className="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
-                  />
+              <form onSubmit={fetchGames} className="space-y-1.5">
+                <label htmlFor="import-username" className="block text-xs font-semibold text-slate-700">
+                  {platform === "chesscom" ? "Chess.com Username" : "Lichess Username"}
+                </label>
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <Search
+                      size={15}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+                    />
+                    <input
+                      id="import-username"
+                      type="text"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      placeholder={
+                        platform === "chesscom"
+                          ? "e.g., MagnusCarlsen or hikaru"
+                          : "e.g., DrNykterstein or EricRosen"
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={loadingGames}
+                    className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 text-sm font-semibold whitespace-nowrap inline-flex items-center gap-1.5 disabled:opacity-60 shadow-tinted-dark transition shrink-0"
+                  >
+                    {loadingGames && <Loader2 size={14} className="animate-spin" />}
+                    <span>Fetch 20</span>
+                  </button>
                 </div>
-                <button
-                  type="submit"
-                  disabled={loadingGames}
-                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 transition shrink-0"
-                >
-                  {loadingGames && <Loader2 size={14} className="animate-spin" />}
-                  <span>Fetch 20</span>
-                </button>
               </form>
 
               {gamesError && (
@@ -404,7 +418,7 @@ export function ImportModal({ open, isOnline = true, onClose, onSelectGame }: Im
                   <span>You&apos;re offline — fetching game URLs requires an internet connection.</span>
                 </div>
               )}
-              <p className="text-xs text-slate-600 leading-relaxed">
+              <p className="text-xs text-slate-600 leading-relaxed max-w-[65ch]">
                 Paste a direct Lichess URL (e.g.{" "}
                 <code className="font-mono text-[11px] bg-slate-100 px-1.5 py-0.5 rounded">
                   lichess.org/AbCd1234/black
@@ -412,31 +426,37 @@ export function ImportModal({ open, isOnline = true, onClose, onSelectGame }: Im
                 ) to fetch and auto-flip the board. Chess.com URLs are checked against your last
                 searched username&apos;s official PubAPI archives.
               </p>
-              <form onSubmit={handleImportUrl} className="flex gap-2">
-                <input
-                  type="text"
-                  value={gameUrl}
-                  aria-invalid={Boolean(urlError)}
-                  onChange={(e) => {
-                    setGameUrl(e.target.value);
-                    setUrlError(null);
-                    setUrlFallback(null);
-                  }}
-                  placeholder="https://lichess.org/... or https://www.chess.com/game/live/..."
-                  className={`flex-1 rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 ${
-                    urlError
-                      ? "border-red-400 focus:ring-red-500/25 focus:border-red-500"
-                      : "border-slate-300 focus:ring-blue-500/30 focus:border-blue-500"
-                  }`}
-                />
-                <button
-                  type="submit"
-                  disabled={loadingUrl}
-                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 text-sm font-semibold whitespace-nowrap inline-flex items-center gap-1.5 disabled:opacity-60 shadow-tinted-dark transition shrink-0"
-                >
-                  {loadingUrl && <Loader2 size={14} className="animate-spin" />}
-                  <span>Import</span>
-                </button>
+              <form onSubmit={handleImportUrl} className="space-y-1.5">
+                <label htmlFor="import-game-url" className="block text-xs font-semibold text-slate-700">
+                  Game URL (Lichess or Chess.com)
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    id="import-game-url"
+                    type="text"
+                    value={gameUrl}
+                    aria-invalid={Boolean(urlError)}
+                    onChange={(e) => {
+                      setGameUrl(e.target.value);
+                      setUrlError(null);
+                      setUrlFallback(null);
+                    }}
+                    placeholder="https://lichess.org/... or https://www.chess.com/game/live/..."
+                    className={`flex-1 rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 ${
+                      urlError
+                        ? "border-red-400 focus:ring-red-500/25 focus:border-red-500"
+                        : "border-slate-300 focus:ring-blue-500/30 focus:border-blue-500"
+                    }`}
+                  />
+                  <button
+                    type="submit"
+                    disabled={loadingUrl}
+                    className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 text-sm font-semibold whitespace-nowrap inline-flex items-center gap-1.5 disabled:opacity-60 shadow-tinted-dark transition shrink-0"
+                  >
+                    {loadingUrl && <Loader2 size={14} className="animate-spin" />}
+                    <span>Import</span>
+                  </button>
+                </div>
               </form>
 
               {urlError && (
@@ -483,7 +503,9 @@ export function ImportModal({ open, isOnline = true, onClose, onSelectGame }: Im
             <div className="space-y-4">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-700">Raw PGN Text</label>
+                  <label htmlFor="import-pgn-text" className="text-xs font-semibold text-slate-700">
+                    Raw PGN Text
+                  </label>
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
@@ -501,6 +523,7 @@ export function ImportModal({ open, isOnline = true, onClose, onSelectGame }: Im
                   />
                 </div>
                 <textarea
+                  id="import-pgn-text"
                   value={pgnText}
                   aria-invalid={Boolean(pgnError)}
                   onChange={(e) => {
@@ -521,11 +544,19 @@ export function ImportModal({ open, isOnline = true, onClose, onSelectGame }: Im
                     <span>{pgnError}</span>
                   </div>
                 )}
-                <div className="flex justify-end">
+                <div className="flex items-center justify-between gap-3">
+                  {!pgnText.trim() ? (
+                    <span id="pgn-disabled-why" className="text-[11px] text-slate-600">
+                      Paste PGN text or upload a .pgn file above to enable analysis.
+                    </span>
+                  ) : (
+                    <span />
+                  )}
                   <button
                     type="button"
-                    onClick={() => handleAnalyzePgn()}
                     disabled={!pgnText.trim()}
+                    aria-describedby={!pgnText.trim() ? "pgn-disabled-why" : undefined}
+                    onClick={() => handleAnalyzePgn()}
                     className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs font-semibold whitespace-nowrap disabled:opacity-40 shadow-tinted-dark transition"
                   >
                     Validate &amp; Analyze PGN

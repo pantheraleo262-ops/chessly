@@ -12,6 +12,7 @@ import {
   StickyNote,
   FileText,
   Bookmark,
+  Check,
   X,
 } from "lucide-react";
 import type { GameSource, SavedGameRecord } from "@/lib/storage/gameLibrary";
@@ -61,10 +62,27 @@ export function LibraryPanel({
   const [highlightFilter, setHighlightFilter] = useState<HighlightFilter>("none");
   const [sortMode, setSortMode] = useState<SortMode>("recent");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [collapsingId, setCollapsingId] = useState<string | null>(null);
   const [draftNotes, setDraftNotes] = useState("");
   const [draftTags, setDraftTags] = useState("");
   const [importMsg, setImportMsg] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const handleDeleteWithCollapse = (g: SavedGameRecord) => {
+    setCollapsingId(g.id);
+    window.setTimeout(() => {
+      setCollapsingId((cur) => (cur === g.id ? null : cur));
+      onDeleteGame(g);
+    }, 180);
+  };
+
+  const resetFilters = () => {
+    setSearch("");
+    setOnlyStarred(false);
+    setSourceFilter("all");
+    setResultFilter("all");
+    setHighlightFilter("none");
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -165,8 +183,13 @@ export function LibraryPanel({
             type="button"
             onClick={handleExportAll}
             disabled={games.length === 0}
+            aria-describedby={games.length === 0 ? "library-backup-why" : undefined}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white/80 hover:bg-white text-slate-700 px-2 py-1 text-[11px] font-medium disabled:opacity-40 transition"
-            title="Export Library JSON backup"
+            title={
+              games.length === 0
+                ? "Save or analyze at least one game before exporting a JSON backup"
+                : "Export Library JSON backup"
+            }
           >
             <Download size={12} />
             <span className="hidden sm:inline">Backup</span>
@@ -203,13 +226,17 @@ export function LibraryPanel({
       {/* Search + Sort */}
       <div className="flex gap-2">
         <div className="relative flex-1">
-          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <label htmlFor="library-search" className="sr-only">
+            Search saved games
+          </label>
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
           <input
+            id="library-search"
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search player, opening, ECO, tag, note..."
-            className="w-full rounded-xl border border-slate-200 bg-white/90 pl-8 pr-7 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-400"
+            className="w-full rounded-xl border border-slate-200 bg-white/90 pl-8 pr-7 py-1.5 text-xs text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-400"
           />
           {search && (
             <button
@@ -238,29 +265,38 @@ export function LibraryPanel({
       <div className="flex items-center gap-1.5 flex-wrap">
         <button
           type="button"
+          aria-pressed={onlyStarred}
           onClick={() => setOnlyStarred((s) => !s)}
           className={`inline-flex items-center gap-1 ${pill(onlyStarred)}`}
         >
           <Star size={10} fill={onlyStarred ? "currentColor" : "none"} />
           <span>Starred</span>
+          {onlyStarred && <Check size={10} />}
         </button>
 
-        {(["all", "chesscom", "lichess", "pgn"] as const).map((src) => (
-          <button
-            key={src}
-            type="button"
-            onClick={() => setSourceFilter(src)}
-            className={pill(sourceFilter === src)}
-          >
-            {src === "all"
-              ? "All"
-              : src === "chesscom"
-                ? "Chess.com"
-                : src === "lichess"
-                  ? "Lichess"
-                  : "PGN"}
-          </button>
-        ))}
+        {(["all", "chesscom", "lichess", "pgn"] as const).map((src) => {
+          const active = sourceFilter === src;
+          return (
+            <button
+              key={src}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setSourceFilter(src)}
+              className={`inline-flex items-center gap-1 ${pill(active)}`}
+            >
+              {active && <Check size={10} />}
+              <span>
+                {src === "all"
+                  ? "All"
+                  : src === "chesscom"
+                    ? "Chess.com"
+                    : src === "lichess"
+                      ? "Lichess"
+                      : "PGN"}
+              </span>
+            </button>
+          );
+        })}
 
         <select
           value={resultFilter}
@@ -276,45 +312,61 @@ export function LibraryPanel({
 
         <button
           type="button"
+          aria-pressed={highlightFilter === "brilliant"}
           onClick={() => setHighlightFilter((h) => (h === "brilliant" ? "none" : "brilliant"))}
-          className={pill(highlightFilter === "brilliant")}
+          className={`inline-flex items-center gap-1 ${pill(highlightFilter === "brilliant")}`}
         >
-          Has !!
+          {highlightFilter === "brilliant" && <Check size={10} />}
+          <span>Has !!</span>
         </button>
         <button
           type="button"
+          aria-pressed={highlightFilter === "blunder"}
           onClick={() => setHighlightFilter((h) => (h === "blunder" ? "none" : "blunder"))}
-          className={pill(highlightFilter === "blunder")}
+          className={`inline-flex items-center gap-1 ${pill(highlightFilter === "blunder")}`}
         >
-          Has ??
+          {highlightFilter === "blunder" && <Check size={10} />}
+          <span>Has ??</span>
         </button>
       </div>
 
       {/* Cards List */}
       {filtered.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white/50 p-6 text-center space-y-1.5">
-          <FolderOpen size={22} className="mx-auto text-slate-400" />
-          <div className="text-xs font-semibold text-slate-700">
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white/50 p-6 text-center space-y-2">
+          <FolderOpen size={22} className="mx-auto text-slate-500" />
+          <div className="text-xs font-semibold text-slate-800">
             {games.length === 0 ? "Your Game Library is empty" : "No games match your filters"}
           </div>
-          <p className="text-[11px] text-slate-500">
+          <p className="max-w-[65ch] mx-auto text-[11px] text-slate-600 leading-snug">
             {games.length === 0
-              ? "Analyzed games auto-save here for instant offline reopening."
-              : "Try clearing search or filter pills."}
+              ? "Analyze any game or import from Chess.com/Lichess to auto-save it here for instant offline reopening."
+              : `No saved games matched ${search ? `"${search}"` : "the selected filters"}.`}
           </p>
+          {games.length > 0 && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white px-3 py-1 text-[11px] font-semibold transition"
+            >
+              Clear Search &amp; Filters
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-2">
           {filtered.map((g, idx) => {
             const isActive = g.id === activeGameId;
             const isEditing = editingId === g.id;
+            const isCollapsing = collapsingId === g.id;
             const safeName = `${g.headers.white}_vs_${g.headers.black}`.replace(/[^a-zA-Z0-9_-]/g, "_");
 
             return (
               <div
                 key={g.id}
                 style={{ animationDelay: `${Math.min(idx, 8) * 35}ms` }}
-                className={`animate-stagger-in card-interactive rounded-2xl border p-3 space-y-2 transition ${
+                className={`animate-stagger-in card-interactive rounded-2xl border p-3 space-y-2 transition-[opacity,transform,max-height] duration-200 overflow-hidden ${
+                  isCollapsing ? "opacity-0 scale-95 max-h-0 py-0 border-transparent" : "max-h-[420px]"
+                } ${
                   isActive
                     ? "bg-blue-50/60 border-blue-300 shadow-xs"
                     : "bg-white/85 border-slate-200/80 hover:bg-white"
@@ -405,39 +457,44 @@ export function LibraryPanel({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center justify-between gap-2 w-full mt-1">
+                    {/* Separate destructive delete on far left away from Open */}
                     <button
                       type="button"
-                      onClick={() => (isEditing ? setEditingId(null) : startEditing(g))}
-                      className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
-                      title="Notes & Tags"
-                    >
-                      <StickyNote size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => triggerDownload(`${safeName}.pgn`, g.pgn, "application/x-chess-pgn")}
-                      className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
-                      title="Export .pgn"
-                    >
-                      <FileText size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteGame(g)}
-                      className="p-1 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                      onClick={() => handleDeleteWithCollapse(g)}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50 transition"
                       title="Delete game"
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size={12} />
+                      <span>Delete</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenGame(g)}
-                      className="group btn-trace-outline arrow-relay-trigger ml-1 inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-blue-600 text-white px-2.5 py-1 text-[11px] font-semibold transition active:scale-95"
-                    >
-                      <span>Open</span>
-                      <ArrowRelay className="w-3 h-3" />
-                    </button>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => (isEditing ? setEditingId(null) : startEditing(g))}
+                        className="p-1 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition"
+                        title="Notes & Tags"
+                      >
+                        <StickyNote size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => triggerDownload(`${safeName}.pgn`, g.pgn, "application/x-chess-pgn")}
+                        className="p-1 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition"
+                        title="Export .pgn"
+                      >
+                        <FileText size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenGame(g)}
+                        className="group btn-trace-outline arrow-relay-trigger ml-1 inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-blue-600 text-white px-2.5 py-1 text-[11px] font-semibold transition active:scale-95"
+                      >
+                        <span>Open</span>
+                        <ArrowRelay className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -465,21 +522,39 @@ export function LibraryPanel({
 
                 {/* Inline Notes & Tags editor */}
                 {isEditing && (
-                  <div className="space-y-1.5 pt-1.5 border-t border-slate-200/70">
-                    <textarea
-                      value={draftNotes}
-                      onChange={(e) => setDraftNotes(e.target.value)}
-                      rows={2}
-                      placeholder="Add personal takeaway or study note..."
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/25"
-                    />
-                    <input
-                      type="text"
-                      value={draftTags}
-                      onChange={(e) => setDraftTags(e.target.value)}
-                      placeholder="Tags (comma-separated, e.g., endgame, sicilian, tactic)"
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/25"
-                    />
+                  <div className="space-y-2 pt-2 border-t border-slate-200/70">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor={`library-notes-${g.id}`}
+                        className="block text-[10px] font-semibold text-slate-600"
+                      >
+                        Study Notes
+                      </label>
+                      <textarea
+                        id={`library-notes-${g.id}`}
+                        value={draftNotes}
+                        onChange={(e) => setDraftNotes(e.target.value)}
+                        rows={2}
+                        placeholder="Add personal takeaway or study note..."
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/25"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor={`library-tags-${g.id}`}
+                        className="block text-[10px] font-semibold text-slate-600"
+                      >
+                        Tags (comma-separated)
+                      </label>
+                      <input
+                        id={`library-tags-${g.id}`}
+                        type="text"
+                        value={draftTags}
+                        onChange={(e) => setDraftTags(e.target.value)}
+                        placeholder="e.g., endgame, sicilian, tactic"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500/25"
+                      />
+                    </div>
                     <div className="flex justify-end gap-1.5">
                       <button
                         type="button"

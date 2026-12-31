@@ -49,7 +49,7 @@ import { CoachTutorBar } from "@/components/CoachTutorBar";
 import { ChessBoard, type BoardArrow } from "@/components/ChessBoard";
 import { EvalBar } from "@/components/EvalBar";
 import { ClassificationBadge } from "@/components/ClassificationBadge";
-import { SquashToggle } from "@/components/MicroInteractions";
+import { NumberOdometer, SquashToggle } from "@/components/MicroInteractions";
 
 const WASM_STATUS: EngineStatus = {
   available: false,
@@ -611,8 +611,9 @@ export function BlunderLabWorkspace() {
                   <Target size={13} className="text-teal-600" />
                   <span>Where Did You Go Wrong?</span>
                 </span>
-                <span className="font-mono text-[11px] font-bold text-teal-700">
-                  {diagnostics.fixed} / {diagnostics.total} Fixed
+                <span className="font-mono text-[11px] font-bold text-teal-700 inline-flex items-center gap-1">
+                  <NumberOdometer value={String(diagnostics.fixed)} /> /{" "}
+                  <NumberOdometer value={String(diagnostics.total)} /> Fixed
                 </span>
               </div>
 
@@ -715,8 +716,30 @@ export function BlunderLabWorkspace() {
             </div>
           </div>
 
-          {/* Scrollable Blunder List */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
+          {/* Scrollable Blunder List (preserves scroll position across visits) */}
+          <div
+            onScroll={(e) => {
+              try {
+                window.sessionStorage.setItem(
+                  "chessley_scroll_blunders",
+                  String(e.currentTarget.scrollTop),
+                );
+              } catch {
+                // Ignore storage errors
+              }
+            }}
+            ref={(el) => {
+              if (!el || el.dataset.restored) return;
+              el.dataset.restored = "1";
+              try {
+                const y = window.sessionStorage.getItem("chessley_scroll_blunders");
+                if (y) el.scrollTop = Number(y) || 0;
+              } catch {
+                // Ignore storage errors
+              }
+            }}
+            className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2"
+          >
             {filteredItems.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-300 bg-white/50 p-6 text-center space-y-2">
                 <CheckCircle2 size={24} className="mx-auto text-emerald-500" />
@@ -725,12 +748,12 @@ export function BlunderLabWorkspace() {
                     ? "No analyzed mistakes saved yet"
                     : "No blunders match these filters"}
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="max-w-[65ch] mx-auto text-[11px] text-slate-600">
                   {allItems.length === 0
                     ? "Analyze a game in the Analyzer first — mistakes and blunders auto-populate here!"
-                    : "Clear a filter pill or toggle Hide Fixed."}
+                    : "Clear a filter pill or show fixed blunders to keep drilling."}
                 </p>
-                {allItems.length === 0 && (
+                {allItems.length === 0 ? (
                   <Link
                     href="/"
                     className="inline-flex items-center gap-1 rounded-xl bg-slate-900 text-white px-3 py-1.5 text-xs font-semibold"
@@ -738,6 +761,19 @@ export function BlunderLabWorkspace() {
                     <ArrowLeft size={12} />
                     <span>Go to Analyzer</span>
                   </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClassFilter("all");
+                      setPhaseFilter("all");
+                      setColorFilter("all");
+                      setHideFixed(false);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-3 py-1.5 text-xs font-semibold transition"
+                  >
+                    Reset Filters
+                  </button>
                 )}
               </div>
             ) : (

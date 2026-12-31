@@ -588,6 +588,48 @@ export const LiquidHeartButton: React.FC<{
   );
 };
 
+/**
+ * Reel (DhB18uut7Kn): Number Odometer — each digit rolls smoothly into place.
+ */
+export const NumberOdometer: React.FC<{
+  value: string;
+  className?: string;
+}> = ({ value, className = "" }) => {
+  return (
+    <span className={`inline-flex items-baseline overflow-hidden tabular-nums ${className}`}>
+      {Array.from(value).map((ch, idx) => {
+        const digit = ch >= "0" && ch <= "9" ? Number(ch) : null;
+        if (digit === null) {
+          return (
+            <span key={`${idx}-${ch}`} className="inline-block">
+              {ch}
+            </span>
+          );
+        }
+        return (
+          <span
+            key={idx}
+            aria-hidden="true"
+            className="relative inline-block h-[1.15em] w-[0.62em] overflow-hidden align-baseline"
+          >
+            <span
+              className="flex flex-col transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+              style={{ transform: `translate3d(0, -${digit * 10}%, 0)` }}
+            >
+              {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
+                <span key={n} className="h-[1.15em] leading-[1.15em] text-center block">
+                  {n}
+                </span>
+              ))}
+            </span>
+          </span>
+        );
+      })}
+      <span className="sr-only">{value}</span>
+    </span>
+  );
+};
+
 /** Reel 1 #11: Cursor Ring Surface */
 export const CursorRingSurface: React.FC<{
   children: React.ReactNode;

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -32,7 +32,7 @@ import type { SavedGameRecord } from "@/lib/storage/gameLibrary";
 import { ClassificationBadge } from "@/components/ClassificationBadge";
 import { AdvantageGraph } from "@/components/AdvantageGraph";
 import { LibraryPanel } from "@/components/LibraryPanel";
-import { SlidingTabBar } from "@/components/MicroInteractions";
+import { NumberOdometer, SlidingTabBar } from "@/components/MicroInteractions";
 import { formatEvalScore, evalToWinPercent, sideWinPercent } from "@/lib/analysis/winProbability";
 import { accuracyToStatusColor } from "@/lib/analysis/accuracy";
 import { buildGameStory, extractKeyMoments } from "@/lib/analysis/coaching";
@@ -119,6 +119,18 @@ export function ReviewPanel({
 }: ReviewPanelProps) {
   const [showAllClasses, setShowAllClasses] = useState(false);
   const [reportColor, setReportColor] = useState<"w" | "b">(perspective);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el || typeof window === "undefined") return;
+    try {
+      const saved = window.sessionStorage.getItem(`chessley_scroll_tab_${activeTab}`);
+      el.scrollTop = saved ? Number(saved) || 0 : 0;
+    } catch {
+      // Ignore storage errors
+    }
+  }, [activeTab]);
 
   const activeMove = analyzedMoves.get(currentPly) ?? null;
   const displayedEval = whatIf.active ? whatIf.liveEval : liveEval ?? evalMap.get(currentPly) ?? null;
@@ -186,7 +198,21 @@ export function ReviewPanel({
       </div>
 
       {/* Tab Content */}
-      <div key={activeTab} className="animate-tab-fade flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
+      <div
+        ref={scrollContainerRef}
+        onScroll={(e) => {
+          try {
+            window.sessionStorage.setItem(
+              `chessley_scroll_tab_${activeTab}`,
+              String(e.currentTarget.scrollTop),
+            );
+          } catch {
+            // Ignore storage errors
+          }
+        }}
+        key={activeTab}
+        className="animate-tab-fade flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3"
+      >
         {/* ==================== TAB 1: REVIEW & METRICS ==================== */}
         {activeTab === "review" && (
           <>
@@ -198,8 +224,8 @@ export function ReviewPanel({
                   <Activity size={13} className="animate-pulse text-blue-600" />
                   <span className="font-medium tabular-nums">
                     {analysisProgress.pass === 2
-                      ? `Pass 2 Deepening critical moves…`
-                      : `Streaming Stockfish… ${analysisProgress.done}/${analysisProgress.total}`}
+                      ? "Step 2 of 2 · Deepening critical moments…"
+                      : `Step 1 of 2 · Scanning ${analysisProgress.done}/${analysisProgress.total} plies…`}
                   </span>
                 </span>
                 <span className="relative z-10 font-mono text-[11px] font-semibold">
@@ -224,7 +250,7 @@ export function ReviewPanel({
                     </span>
                   )}
                 </div>
-                <blockquote className="hang-quote text-xs font-medium text-slate-800 leading-snug">
+                <blockquote className="hang-quote max-w-[65ch] text-xs font-medium text-slate-800 leading-snug">
                   &ldquo;{gameStory}&rdquo;
                 </blockquote>
               </div>
@@ -280,11 +306,11 @@ export function ReviewPanel({
                       <span>{game.white}</span>
                     </div>
                     <div className="text-2xl font-extrabold font-mono text-slate-900 tabular-nums">
-                      {summary.whiteAccuracy.toFixed(1)}%
+                      <NumberOdometer value={`${summary.whiteAccuracy.toFixed(1)}%`} />
                     </div>
                     <div className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
                       <span>Est. Elo</span>
-                      <span className="font-mono text-slate-900">{summary.whiteGameRating}</span>
+                      <NumberOdometer value={String(summary.whiteGameRating)} className="font-mono text-slate-900" />
                     </div>
                   </div>
 
@@ -294,11 +320,11 @@ export function ReviewPanel({
                       <span>{game.black}</span>
                     </div>
                     <div className="text-2xl font-extrabold font-mono text-white tabular-nums">
-                      {summary.blackAccuracy.toFixed(1)}%
+                      <NumberOdometer value={`${summary.blackAccuracy.toFixed(1)}%`} />
                     </div>
                     <div className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-slate-200">
                       <span>Est. Elo</span>
-                      <span className="font-mono text-white">{summary.blackGameRating}</span>
+                      <NumberOdometer value={String(summary.blackGameRating)} className="font-mono text-white" />
                     </div>
                   </div>
                 </div>
@@ -456,7 +482,7 @@ export function ReviewPanel({
                               </span>
                               <span className="truncate">{t.title}</span>
                             </div>
-                            <p className="text-[11px] text-slate-600 leading-snug">{t.detail}</p>
+                            <p className="max-w-[65ch] text-[11px] text-slate-600 leading-snug">{t.detail}</p>
                           </div>
                         </button>
                       );
@@ -470,7 +496,7 @@ export function ReviewPanel({
                 <div className="text-sm font-semibold text-slate-800">
                   Ready for Adaptive 2-Pass Review
                 </div>
-                <p className="text-xs text-slate-500 leading-relaxed">
+                <p className="max-w-[65ch] mx-auto text-xs text-slate-600 leading-relaxed">
                   Analyze this game to unlock all 11 Classification V2 badges, Coach moods &amp; voice
                   dictation, Brilliant sparkles, Blunder Lab drills, and top-3 takeaways.
                 </p>

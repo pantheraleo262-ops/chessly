@@ -28,6 +28,13 @@ export const metadata: Metadata = {
   },
   description:
     "Free, open-source, local-first Chess Game Analyzer powered by Stockfish 19, Classification V2, an expressive Coach Tutor, Blunder Lab drills, and an offline IndexedDB Game Library.",
+  robots: {
+    index: true,
+    follow: true,
+  },
+  alternates: {
+    canonical: "/",
+  },
   openGraph: {
     type: "website",
     siteName: "Chessley",

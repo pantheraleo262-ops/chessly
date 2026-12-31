@@ -36,7 +36,7 @@ interface HeaderBarProps {
   onStopEngine?: () => void;
   onAnalyzeCurrent?: () => void;
   isAnalyzing?: boolean;
-  analysisProgress?: { done: number; total: number } | null;
+  analysisProgress?: { done: number; total: number; pass?: 1 | 2 } | null;
   loadedFromCache?: boolean;
   loadedAnalysisDepth?: number | null;
   hasGame?: boolean;
@@ -149,7 +149,8 @@ export function HeaderBar({
             <div className="flex items-center gap-2.5 rounded-full bg-blue-50/90 border border-blue-200 px-3 py-1 text-xs text-blue-800">
               <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
               <span className="font-medium tabular-nums">
-                Analyzing {analysisProgress.done}/{analysisProgress.total} (D{settings.reviewDepth})
+                Step {analysisProgress.pass ?? 1} of 2 · {analysisProgress.done}/
+                {analysisProgress.total} (D{settings.reviewDepth})
               </span>
               <div className="w-16 h-1.5 rounded-full bg-blue-200 overflow-hidden">
                 <div
