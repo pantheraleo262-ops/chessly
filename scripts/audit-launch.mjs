@@ -4,14 +4,42 @@
  * Usage: node scripts/audit-launch.mjs [baseUrl]
  */
 import assert from "node:assert/strict";
+import http from "node:http";
+import https from "node:https";
 
 const BASE = (process.argv[2] || "http://localhost:3000").replace(/\/$/, "");
 const PAGES = ["/", "/blunders", "/guide"];
 
+function requestRaw(url) {
+  return new Promise((resolve, reject) => {
+    const lib = url.startsWith("https:") ? https : http;
+    const req = lib.get(url, (res) => {
+      if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        const nextUrl = new URL(res.headers.location, url).toString();
+        res.resume();
+        resolve(requestRaw(nextUrl));
+        return;
+      }
+      const chunks = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("end", () => {
+        const normalizedHeaders = new Map();
+        for (const [k, v] of Object.entries(res.headers)) {
+          if (v !== undefined) normalizedHeaders.set(k.toLowerCase(), Array.isArray(v) ? v.join(", ") : String(v));
+        }
+        resolve({
+          status: res.statusCode ?? 0,
+          headers: normalizedHeaders,
+          text: Buffer.concat(chunks).toString("utf8"),
+        });
+      });
+    });
+    req.on("error", reject);
+  });
+}
+
 async function fetchText(path) {
-  const res = await fetch(`${BASE}${path}`);
-  const text = await res.text();
-  return { status: res.status, headers: res.headers, text };
+  return requestRaw(`${BASE}${path}`);
 }
 
 async function main() {
@@ -38,7 +66,7 @@ async function main() {
   assert.match(llms.text, /^# Chessley/m, "/llms.txt must start with # Chessley heading");
   console.log("  ✓ /llms.txt valid");
 
-  const og = await fetch(`${BASE}/opengraph-image`);
+  const og = await fetchText("/opengraph-image");
   assert.equal(og.status, 200, `/opengraph-image expected 200, got ${og.status}`);
   assert.match(og.headers.get("content-type") || "", /image\/png/i, "/opengraph-image must return image/png");
   console.log("  ✓ /opengraph-image returns 200 image/png");
@@ -95,7 +123,7 @@ async function main() {
       const target = m[1];
       if (!target || target.startsWith("/_next") || checkedLinks.has(target)) continue;
       checkedLinks.add(target);
-      const linkRes = await fetch(`${BASE}${target}`);
+      const linkRes = await fetchText(target);
       assert.equal(linkRes.status, 200, `Internal link ${target} returned HTTP ${linkRes.status}`);
     }
 
